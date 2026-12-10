@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="96" height="96" fill="none" stroke="#2c3e35" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M26 43c-4.5-8.5 0-18 8.5-20 6.5-1.5 13 3 15 9.5" stroke-width="3.6"/>
+  <path d="M94 43c4.5-8.5 0-18-8.5-20-6.5-1.5-13 3-15 9.5" stroke-width="3.6"/>
+  <path d="M39 34c6.5-3 14-4 21-4s14.5 1 21 4c9.5 4.5 13 13 12 22.5l5 4.5-5.5 5.5 3.5 6.5C89.5 85.5 76.5 94 60 94s-29.5-8.5-36-21l3.5-6.5L22 61l5-4.5c-1-9.5 2.5-18 12-22.5z" fill="#ffffff" stroke-width="3.6"/>
+  <path d="M51 36.5h18M54 43h12M51 49.5h18M60 36.5v13" stroke-width="2.8"/>
+  <path d="M42 53.5c3-2.8 6.5-2.8 9.5 0M68.5 53.5c3-2.8 6.5-2.8 9.5 0" stroke-width="2.8"/>
+  <circle cx="47" cy="62" r="3.6" fill="#2c3e35"/>
+  <circle cx="48.3" cy="60.7" r="1.3" fill="#ffffff"/>
+  <circle cx="73" cy="62" r="3.6" fill="#2c3e35"/>
+  <circle cx="74.3" cy="60.7" r="1.3" fill="#ffffff"/>
+  <path d="M55 71.5h10l-5 5.5z" fill="#2c3e35"/>
+  <path d="M60 77v4.5M50.5 81c3.8 3.8 6.5 2.8 9.5 0 3 2.8 5.7 3.8 9.5 0" stroke-width="3"/>
+  <path d="M28 62h8.5M27 70.5h8.5M92 62h-8.5M93 70.5h-8.5" stroke-width="2.8"/>
+</svg>
