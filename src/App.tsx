@@ -68,7 +68,6 @@ const App: React.FC = () => {
             data={dailyFortune}
             isLoading={dailyLoading}
             errorMsg={dailyError}
-            onRefresh={refreshDailyFortune}
             monthlyFortunes={mapped?.detail?.months}
           />
 
