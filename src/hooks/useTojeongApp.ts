@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LangCode } from '../utils/i18n';
 import type { FortuneFormValues } from '../components/FortuneForm';
 import type { FortuneSummaryData } from '../components/FortuneSummary';
@@ -37,6 +37,11 @@ export const DEFAULT_FORM_VALUES: FortuneFormValues = {
 };
 
 const VALID_LANGS: LangCode[] = ['ko', 'en', 'zh', 'ja', 'es'];
+
+export interface LookupOptions {
+  lang?: LangCode;
+  signal?: AbortSignal;
+}
 
 function parseQueryParams(): {
   values: FortuneFormValues;
@@ -111,6 +116,21 @@ function extractBackendEvents(rawApiData: any): BirthdayCardItem[] | undefined {
   return candidates.find((list) => Array.isArray(list) && list.length > 0);
 }
 
+function mergeSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+
+  if (a?.aborted || b?.aborted) {
+    controller.abort();
+    return controller.signal;
+  }
+
+  a?.addEventListener('abort', onAbort, { once: true });
+  b?.addEventListener('abort', onAbort, { once: true });
+
+  return controller.signal;
+}
+
 export function useTojeongApp() {
   const [lang, setLang] = useState<LangCode>('ko');
   const [formValues, setFormValues] = useState<FortuneFormValues>(() => {
@@ -134,36 +154,72 @@ export function useTojeongApp() {
   const [weatherInfo, setWeatherInfo] = useState<BirthdayCardItem>({ main: '-', sub: '' });
   const [events, setEvents] = useState<BirthdayCardItem[]>([]);
 
+  // 진행 중 요청 취소 및 최신 요청 순서 보장용 Ref
+  const mainAbortRef = useRef<AbortController | null>(null);
+  const dailyAbortRef = useRef<AbortController | null>(null);
+  const mainSeqRef = useRef<number>(0);
+  const dailySeqRef = useRef<number>(0);
+  const isFirstLangEffectRef = useRef<boolean>(true);
+
   const fetchDailyForValues = useCallback(
-    async (values: FortuneFormValues, targetLang: LangCode) => {
+    async (
+      values: FortuneFormValues,
+      targetLang: LangCode,
+      externalSignal?: AbortSignal
+    ) => {
+      dailyAbortRef.current?.abort();
+      const controller = new AbortController();
+      dailyAbortRef.current = controller;
+      const signal = mergeSignals(controller.signal, externalSignal);
+
+      const seq = ++dailySeqRef.current;
       setDailyLoading(true);
       setDailyError('');
+
       try {
         const today = getTodayKstYmd();
-        const res = await requestDailyFortune({
+        const res = await (requestDailyFortune as any)({
           birthDate: values.birthDate,
           calendar: values.calendar,
           isLeapMonth: values.calendar === 'solar' ? false : values.isLeapMonth,
           date: today,
           lang: targetLang,
+          signal,
         });
+
+        if (signal.aborted || seq !== dailySeqRef.current) return;
         setDailyFortune(res);
       } catch (err: any) {
-        setDailyError(err?.message || '오늘의 운세 조회 중 오류가 발생했습니다.');
+        if (err?.name === 'AbortError' || signal.aborted) return;
+        if (seq === dailySeqRef.current) {
+          setDailyError(err?.message || '오늘의 운세 조회 중 오류가 발생했습니다.');
+        }
       } finally {
-        setDailyLoading(false);
+        if (seq === dailySeqRef.current) {
+          setDailyLoading(false);
+        }
       }
     },
     []
   );
 
   const runLookup = useCallback(
-    async (values: FortuneFormValues, targetLang: LangCode) => {
+    async (
+      values: FortuneFormValues,
+      targetLang: LangCode,
+      externalSignal?: AbortSignal
+    ) => {
       const normalizedValues: FortuneFormValues = {
         ...values,
         isLeapMonth: values.calendar === 'solar' ? false : values.isLeapMonth,
       };
 
+      mainAbortRef.current?.abort();
+      const controller = new AbortController();
+      mainAbortRef.current = controller;
+      const signal = mergeSignals(controller.signal, externalSignal);
+
+      const seq = ++mainSeqRef.current;
       setFormValues(normalizedValues);
       savePrefs(normalizedValues);
       setIsLoading(true);
@@ -172,25 +228,41 @@ export function useTojeongApp() {
       setEventIndex(0);
 
       try {
-        const data = await requestTojeongFortune(normalizedValues, targetLang);
+        const data = await (requestTojeongFortune as any)(
+          normalizedValues,
+          targetLang,
+          signal
+        );
+
+        if (signal.aborted || seq !== mainSeqRef.current) return;
+
         setLastApiData(data);
         setActiveQuery({ values: normalizedValues, lang: targetLang });
-        void fetchDailyForValues(normalizedValues, targetLang);
+        void fetchDailyForValues(normalizedValues, targetLang, signal);
       } catch (err: any) {
-        setErrorMsg(err?.message || '조회 중 오류가 발생했습니다.');
+        if (err?.name === 'AbortError' || signal.aborted) return;
+        if (seq === mainSeqRef.current) {
+          setErrorMsg(err?.message || '조회 중 오류가 발생했습니다.');
+        }
       } finally {
-        setIsLoading(false);
+        if (seq === mainSeqRef.current) {
+          setIsLoading(false);
+        }
       }
     },
     [fetchDailyForValues]
   );
 
-  const refreshDailyFortune = useCallback(() => {
-    const targetValues = activeQuery?.values || formValues;
-    const targetLang = activeQuery?.lang || lang;
-    void fetchDailyForValues(targetValues, targetLang);
-  }, [activeQuery, formValues, lang, fetchDailyForValues]);
+  const refreshDailyFortune = useCallback(
+    (options?: LookupOptions) => {
+      const targetValues = activeQuery?.values || formValues;
+      const targetLang = options?.lang ?? lang;
+      void fetchDailyForValues(targetValues, targetLang, options?.signal);
+    },
+    [activeQuery, formValues, lang, fetchDailyForValues]
+  );
 
+  // 초기 URL 쿼리 파라미터 반영
   useEffect(() => {
     const fromQuery = parseQueryParams();
     if (!fromQuery) return;
@@ -201,6 +273,26 @@ export function useTojeongApp() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // lang 변경 시 이미 조회된 조건(activeQuery)이 있다면 이전 요청을 취소하고 새 언어로 재조회
+  useEffect(() => {
+    if (isFirstLangEffectRef.current) {
+      isFirstLangEffectRef.current = false;
+      return;
+    }
+
+    if (!activeQuery) return;
+    if (activeQuery.lang === lang && lastApiData && dailyFortune) return;
+
+    const controller = new AbortController();
+    void runLookup(activeQuery.values, lang, controller.signal);
+
+    return () => {
+      controller.abort();
+      mainAbortRef.current?.abort();
+      dailyAbortRef.current?.abort();
+    };
+  }, [lang, activeQuery, lastApiData, dailyFortune, runLookup]);
 
   const mapped = useMemo(() => {
     if (!lastApiData || !activeQuery) return null;
@@ -282,16 +374,18 @@ export function useTojeongApp() {
   }, [mapped, weatherInfo, events]);
 
   const handleSubmitForm = useCallback(
-    (values: FortuneFormValues) => {
-      void runLookup(values, lang);
+    (values: FortuneFormValues, options?: LookupOptions) => {
+      const nextLang = options?.lang ?? lang;
+      void runLookup(values, nextLang, options?.signal);
     },
     [runLookup, lang]
   );
 
   const handleReplayHistory = useCallback(
     (item: SkyHistoryItem) => {
-      if (item.lang !== lang) setLang(item.lang);
-      void runLookup(item.params, item.lang);
+      const nextLang = item.lang || lang;
+      if (nextLang !== lang) setLang(nextLang);
+      void runLookup(item.params, nextLang);
     },
     [runLookup, lang]
   );

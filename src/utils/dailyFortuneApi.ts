@@ -1,4 +1,4 @@
-import { API_BASE_URL } from './tojeongApi';
+import { API_BASE_URL, normalizeLangCode } from './tojeongApi';
 import type { LangCode } from './i18n';
 
 export interface DailyFortuneParams {
@@ -7,6 +7,7 @@ export interface DailyFortuneParams {
   isLeapMonth: boolean;
   date?: string;
   lang: LangCode;
+  signal?: AbortSignal;
 }
 
 export interface DailyFortuneResult {
@@ -45,11 +46,14 @@ export function getTodayKstYmd(): string {
 export async function requestDailyFortune(
   params: DailyFortuneParams
 ): Promise<DailyFortuneResult> {
+  const normalizedLang = normalizeLangCode(params.lang);
+  const leapFlag = params.calendar === 'solar' ? false : Boolean(params.isLeapMonth);
+
   const query = new URLSearchParams({
     birthDate: params.birthDate,
     calendar: params.calendar,
-    isLeap: String(Boolean(params.isLeapMonth)),
-    lang: params.lang,
+    isLeap: String(leapFlag),
+    lang: normalizedLang,
   });
 
   if (params.date) {
@@ -59,6 +63,7 @@ export async function requestDailyFortune(
   const endpoint = `${API_BASE_URL}/api/daily-fortune?${query.toString()}`;
   const res = await fetch(endpoint, {
     method: 'GET',
+    signal: params.signal,
     headers: { Accept: 'application/json' },
   });
 
@@ -83,5 +88,11 @@ export async function requestDailyFortune(
     );
   }
 
-  return json?.data ?? json;
+  const payload = json?.data ?? json ?? {};
+
+  return {
+    ...payload,
+    date: payload?.date ?? params.date,
+    lang: normalizeLangCode(payload?.lang ?? normalizedLang),
+  };
 }

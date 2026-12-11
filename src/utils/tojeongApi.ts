@@ -3,13 +3,21 @@ import { FortuneFormValues } from '../components/FortuneForm';
 import { FortuneSummaryData, ZodiacDisplay } from '../components/FortuneSummary';
 import { FortuneDetailData, MonthlyFortuneItem } from '../components/FortuneDetail';
 
-// 개발 모드에서 로컬 백앤드 참조하기 위한 설정 /.localapi 에서 값 넣어둠
+// 개발 모드에서 로컬 백엔드 참조하기 위한 설정 /.localapi 에서 값 넣어둠
 
 const envApiBase = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
 
 export const API_BASE_URL =
   envApiBase ||
   (import.meta.env.DEV ? '' : 'https://mcp-tojeong-backend.fly.dev');
+
+const SUPPORTED_LANGS: LangCode[] = ['ko', 'en', 'zh', 'ja', 'es'];
+
+export function normalizeLangCode(lang?: string | null): LangCode {
+  if (!lang || typeof lang !== 'string') return 'ko';
+  const base = lang.trim().toLowerCase().split('-')[0] as LangCode;
+  return SUPPORTED_LANGS.includes(base) ? base : 'ko';
+}
 
 export const ZODIAC_ORDER = [
   'rat',
@@ -51,6 +59,96 @@ export const WEEKDAYS: Record<LangCode, string[]> = {
   es: ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'],
 };
 
+interface MapLabels {
+  gwaeParts: (sang: unknown, jung: unknown, ha: unknown) => string;
+  gwaeCode: (codeStr: string) => string;
+  cachedModern: string;
+  aiModern: (provider?: string) => string;
+  rawOnly: string;
+  calMain: (wd: string, mo: number, mWeek: number, yWeek: number) => string;
+  lunarLeap: string;
+  lunarPlain: string;
+  monthTitle: (m: number) => string;
+  disclaimer: string;
+}
+
+const MAP_LABELS: Record<LangCode, MapLabels> = {
+  ko: {
+    gwaeParts: (sang, jung, ha) =>
+      `상괘 ${sang ?? '-'} · 중괘 ${jung ?? '-'} · 하괘 ${ha ?? '-'}`,
+    gwaeCode: (codeStr) => `${codeStr}괘`,
+    cachedModern: '현대어 풀이 · 캐시',
+    aiModern: (provider) => `현대어 풀이 · ${provider || 'AI'}`,
+    rawOnly: '결정론 원문',
+    calMain: (wd, mo, mWeek, yWeek) => `${wd} · ${mo}월 ${mWeek}째 주 (W${yWeek})`,
+    lunarLeap: 'Lunar Leap',
+    lunarPlain: 'Lunar',
+    monthTitle: (m) => `${m}월`,
+    disclaimer:
+      '전통 세시풍속 기반 참고용 운세 데이터 및 풀이이며 미래를 보장하지 않습니다.',
+  },
+  en: {
+    gwaeParts: (sang, jung, ha) =>
+      `Upper ${sang ?? '-'} · Middle ${jung ?? '-'} · Lower ${ha ?? '-'}`,
+    gwaeCode: (codeStr) => `Gwae ${codeStr}`,
+    cachedModern: 'Modern Reading · Cached',
+    aiModern: (provider) => `Modern Reading · ${provider || 'AI'}`,
+    rawOnly: 'Classical Original',
+    calMain: (wd, mo, mWeek, yWeek) =>
+      `${wd} · Month ${mo}, Week ${mWeek} (W${yWeek})`,
+    lunarLeap: 'Lunar Leap',
+    lunarPlain: 'Lunar',
+    monthTitle: (m) => `Month ${m}`,
+    disclaimer:
+      'For traditional seasonal reference only; does not guarantee future outcomes.',
+  },
+  zh: {
+    gwaeParts: (sang, jung, ha) =>
+      `上卦 ${sang ?? '-'} · 中卦 ${jung ?? '-'} · 下卦 ${ha ?? '-'}`,
+    gwaeCode: (codeStr) => `第${codeStr}卦`,
+    cachedModern: '现代解读 · 缓存',
+    aiModern: (provider) => `现代解读 · ${provider || 'AI'}`,
+    rawOnly: '传统原文',
+    calMain: (wd, mo, mWeek, yWeek) =>
+      `${wd} · ${mo}月第${mWeek}周 (W${yWeek})`,
+    lunarLeap: '闰月农历',
+    lunarPlain: '农历',
+    monthTitle: (m) => `${m}月`,
+    disclaimer:
+      '内容基于传统岁时风俗参考，不保证未来实际结果。',
+  },
+  ja: {
+    gwaeParts: (sang, jung, ha) =>
+      `上卦 ${sang ?? '-'} · 中卦 ${jung ?? '-'} · 下卦 ${ha ?? '-'}`,
+    gwaeCode: (codeStr) => `${codeStr}卦`,
+    cachedModern: '現代語解説 · キャッシュ',
+    aiModern: (provider) => `現代語解説 · ${provider || 'AI'}`,
+    rawOnly: '伝統原文',
+    calMain: (wd, mo, mWeek, yWeek) =>
+      `${wd} · ${mo}月第${mWeek}週 (W${yWeek})`,
+    lunarLeap: '閏旧暦',
+    lunarPlain: '旧暦',
+    monthTitle: (m) => `${m}月`,
+    disclaimer:
+      '伝統的な歳時風俗に基づく参考情報であり、将来の結果を保証するものではありません。',
+  },
+  es: {
+    gwaeParts: (sang, jung, ha) =>
+      `Superior ${sang ?? '-'} · Medio ${jung ?? '-'} · Inferior ${ha ?? '-'}`,
+    gwaeCode: (codeStr) => `Gwae ${codeStr}`,
+    cachedModern: 'Lectura Moderna · Caché',
+    aiModern: (provider) => `Lectura Moderna · ${provider || 'AI'}`,
+    rawOnly: 'Texto Original',
+    calMain: (wd, mo, mWeek, yWeek) =>
+      `${wd} · Mes ${mo}, Sem. ${mWeek} (W${yWeek})`,
+    lunarLeap: 'Lunar Bisiesto',
+    lunarPlain: 'Lunar',
+    monthTitle: (m) => `Mes ${m}`,
+    disclaimer:
+      'Solo como referencia tradicional; no garantiza resultados futuros.',
+  },
+};
+
 export interface DateParts {
   y: number;
   mo: number;
@@ -87,7 +185,7 @@ export function formatYmd(val: any): string {
 
 function buildZodiacDisplay(
   animal: string | null | undefined,
-  roleText: string,
+  _roleText: string,
   lang: LangCode
 ): ZodiacDisplay {
   const key = animal as ZodiacKey;
@@ -107,20 +205,23 @@ function buildZodiacDisplay(
 
 export async function requestTojeongFortune(
   formValues: FortuneFormValues,
-  lang: LangCode
+  lang: LangCode,
+  signal?: AbortSignal
 ): Promise<any> {
+  const normalizedLang = normalizeLangCode(lang);
   const payload = {
     birth_date: formValues.birthDate,
     calendar: formValues.calendar,
     is_leap_month: Boolean(formValues.isLeapMonth),
     target_year: Number(formValues.targetYear || 2027),
     include_modern: Boolean(formValues.includeModern),
-    lang,
+    lang: normalizedLang,
   };
 
   const endpoint = `${API_BASE_URL}/api/tojeong/fortune`;
   const res = await fetch(endpoint, {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
@@ -162,6 +263,9 @@ export function mapFortuneResponse(
   summary: FortuneSummaryData;
   detail: FortuneDetailData;
 } {
+  const activeLang = normalizeLangCode(lang);
+  const labels = MAP_LABELS[activeLang] || MAP_LABELS.ko;
+
   const raw = data?.raw || {};
   const input = raw.input || {};
   const modern = data?.modern_reading;
@@ -194,15 +298,14 @@ export function mapFortuneResponse(
   let calSub = '';
   if (parsed) {
     const { y, mo, d, dt } = parsed;
-    const wd = (WEEKDAYS[lang] || WEEKDAYS.ko)[dt.getUTCDay()];
+    const wd = (WEEKDAYS[activeLang] || WEEKDAYS.ko)[dt.getUTCDay()];
     const mWeek = Math.ceil(d / 7);
     const startY = new Date(Date.UTC(y, 0, 1));
     const doy = Math.floor((dt.getTime() - startY.getTime()) / 86400000) + 1;
     const yWeek = Math.ceil((doy + startY.getUTCDay()) / 7);
-    calMain = `${wd} · ${mo}월 ${mWeek}째 주 (W${yWeek})`;
-    const lunarTag = lunarDateStr
-      ? ` · ${isLeap ? 'Lunar Leap' : 'Lunar'} ${lunarDateStr}`
-      : '';
+    calMain = labels.calMain(wd, mo, mWeek, yWeek);
+    const lunarLabel = isLeap ? labels.lunarLeap : labels.lunarPlain;
+    const lunarTag = lunarDateStr ? ` · ${lunarLabel} ${lunarDateStr}` : '';
     calSub = `Solar ${solarDateStr}${lunarTag}`;
   }
 
@@ -225,7 +328,7 @@ export function mapFortuneResponse(
     const showRm = (showOriginal || !mm) && Boolean(rm);
     months.push({
       month: m,
-      title: `${m}월`,
+      title: labels.monthTitle(m),
       summary: mm || (showRm ? rm : ''),
       detail: mm && showRm ? rm : undefined,
     });
@@ -233,15 +336,15 @@ export function mapFortuneResponse(
 
   return {
     summary: {
-      gwaeParts: `상괘 ${raw.sang ?? '-'} · 중괘 ${raw.jung ?? '-'} · 하괘 ${raw.ha ?? '-'}`,
-      gwaeCode: codeStr ? `${codeStr}괘` : '---',
+      gwaeParts: labels.gwaeParts(raw.sang, raw.jung, raw.ha),
+      gwaeCode: codeStr ? labels.gwaeCode(codeStr) : '---',
       cacheBadge: modern?.ok
         ? modern.cached
-          ? '현대어 풀이 · 캐시'
-          : `현대어 풀이 · ${modern.provider || 'AI'}`
-        : '결정론 원문',
-      birthZodiac: buildZodiacDisplay(birthAnimal, '내 띠', lang),
-      gwaeZodiac: buildZodiacDisplay(gwaeAnimal, '괘·연도', lang),
+          ? labels.cachedModern
+          : labels.aiModern(modern.provider)
+        : labels.rawOnly,
+      birthZodiac: buildZodiacDisplay(birthAnimal, '내 띠', activeLang),
+      gwaeZodiac: buildZodiacDisplay(gwaeAnimal, '괘·연도', activeLang),
       calendarInfo: { main: calMain, sub: calSub },
       weatherInfo: { main: '-', sub: '' },
       events: [{ main: '-', sub: '' }],
@@ -250,9 +353,7 @@ export function mapFortuneResponse(
       modernSummary: hasModern ? modern.summary : '',
       rawChongun: (showOriginal || !hasModern) && raw.chongun ? raw.chongun : '',
       months,
-      disclaimer:
-        data?.disclaimer ||
-        '전통 세시풍속 기반 참고용 운세 데이터 및 풀이이며 미래를 보장하지 않습니다.',
+      disclaimer: data?.disclaimer || labels.disclaimer,
     },
   };
 }
