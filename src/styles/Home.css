@@ -722,6 +722,13 @@ button.share-btn {
   word-break: keep-all;
 }
 
+.daily-weight-caption {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #5c6066;
+}
+
 .daily-fortune-badges {
   display: flex;
   flex-wrap: wrap;
@@ -731,12 +738,24 @@ button.share-btn {
 .daily-badge {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 12px;
   color: #5c6066;
   background: rgba(90, 72, 54, 0.08);
   border: 1px solid rgba(90, 72, 54, 0.12);
+}
+
+.daily-lucky-combined {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(27, 29, 30, 0.16);
+}
+
+.lucky-colored-number {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
 }
 
 .daily-fortune-grid {
@@ -827,4 +846,47 @@ button.share-btn {
   .lang-box {
     width: 100%;
   }
+}
+
+.daily-fortune-panel {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      circle at 86% 18%,
+      var(--lucky-wash-main, rgba(190, 18, 60, 0.16)) 0%,
+      transparent 54%
+    ),
+    radial-gradient(
+      circle at 18% 82%,
+      var(--lucky-wash-sub, rgba(244, 63, 94, 0.08)) 0%,
+      transparent 60%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.92));
+}
+
+.daily-fortune-panel > *:not(.daily-lucky-bg-number) {
+  position: relative;
+  z-index: 1;
+}
+
+.daily-lucky-bg-number {
+  position: absolute;
+  right: 24px;
+  top: 54px;
+  z-index: 2;
+  font-size: clamp(120px, 21vw, 204px);
+  font-weight: 900;
+  line-height: 0.85;
+  letter-spacing: -0.04em;
+  color: var(--lucky-bg-number-color, rgba(190, 18, 60, 0.11));
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  user-select: none;
+}
+
+.daily-fortune-review,
+.daily-fortune-item-card {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(2px);
 }

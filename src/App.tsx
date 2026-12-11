@@ -69,6 +69,7 @@ const App: React.FC = () => {
             isLoading={dailyLoading}
             errorMsg={dailyError}
             onRefresh={refreshDailyFortune}
+            monthlyFortunes={mapped?.detail?.months}
           />
 
           {isLoading && <div className="panel status-panel">조회 중...</div>}
