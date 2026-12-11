@@ -1,12 +1,17 @@
 import React, { useMemo } from 'react';
-import type { LangCode } from './TojeongHeader';
-import type { DailyFortuneResult } from '../utils/dailyFortuneApi';
-import type { MonthlyFortuneItem } from './FortuneDetail';
+
 import {
   computeCompositeDailyScore,
   type WeatherScoreInput,
 } from '../utils/compositeDailyScore';
+import {
+  extractDailyRelationshipAndWealth,
+  type DailyFortuneResult,
+} from '../utils/dailyFortuneApi';
 import { normalizeLangCode } from '../utils/tojeongApi';
+
+import type { MonthlyFortuneItem } from './FortuneDetail';
+import type { LangCode } from './TojeongHeader';
 
 interface DailyFortuneSectionProps {
   lang?: LangCode;
@@ -51,7 +56,8 @@ interface SectionStrings {
   theoryDetailTitle: string;
   theoryAdviceTitle: string;
   theoryCautionTitle: string;
-  theoryFlowTitle: string;
+  theoryRelationshipTitle: string;
+  theoryWealthTitle: string;
   theoryDetailText: (
     birthGanji: string,
     todayGanji: string,
@@ -91,7 +97,8 @@ const I18N: Record<LangCode, SectionStrings> = {
     theoryDetailTitle: '오늘의 상세 풀이',
     theoryAdviceTitle: '오늘의 행동 조언',
     theoryCautionTitle: '오늘의 주의점',
-    theoryFlowTitle: '대인·재물 흐름',
+    theoryRelationshipTitle: '대인 관계',
+    theoryWealthTitle: '재물 흐름',
     theoryDetailText: (birthGanji, todayGanji, sipsinLabel, unseongLabel, score, monthSummary) =>
       `${birthGanji} 일주 기준 오늘(${todayGanji})은 '${sipsinLabel}'과 '${unseongLabel}'이 맞물린 복합 ${score}점 흐름입니다.${monthSummary}`,
     theoryAdviceText: (sipsinLabel, unseongLabel) =>
@@ -125,7 +132,8 @@ const I18N: Record<LangCode, SectionStrings> = {
     theoryDetailTitle: 'Detailed Reading',
     theoryAdviceTitle: 'Action Advice',
     theoryCautionTitle: 'Caution',
-    theoryFlowTitle: 'Relationships & Wealth',
+    theoryRelationshipTitle: 'Relationships',
+    theoryWealthTitle: 'Wealth Flow',
     theoryDetailText: (birthGanji, todayGanji, sipsinLabel, unseongLabel, score, monthSummary) =>
       `For ${birthGanji} day pillar, today (${todayGanji}) scores ${score} with '${sipsinLabel}' and '${unseongLabel}'.${monthSummary}`,
     theoryAdviceText: (sipsinLabel, unseongLabel) =>
@@ -159,7 +167,8 @@ const I18N: Record<LangCode, SectionStrings> = {
     theoryDetailTitle: '今日详批',
     theoryAdviceTitle: '行动建议',
     theoryCautionTitle: '注意事项',
-    theoryFlowTitle: '人际与财运',
+    theoryRelationshipTitle: '人际关系',
+    theoryWealthTitle: '财运流向',
     theoryDetailText: (birthGanji, todayGanji, sipsinLabel, unseongLabel, score, monthSummary) =>
       `以 ${birthGanji} 日柱来看，今日(${todayGanji})受“${sipsinLabel}”与“${unseongLabel}”交织影响，综合评分为 ${score} 分。${monthSummary}`,
     theoryAdviceText: (sipsinLabel, unseongLabel) =>
@@ -193,7 +202,8 @@ const I18N: Record<LangCode, SectionStrings> = {
     theoryDetailTitle: '今日の詳細解説',
     theoryAdviceTitle: '行動アドバイス',
     theoryCautionTitle: '注意点',
-    theoryFlowTitle: '対人・金運の流れ',
+    theoryRelationshipTitle: '対人関係',
+    theoryWealthTitle: '金運の流れ',
     theoryDetailText: (birthGanji, todayGanji, sipsinLabel, unseongLabel, score, monthSummary) =>
       `${birthGanji} 日柱基準で本日(${todayGanji})は「${sipsinLabel}」と「${unseongLabel}」が重なる複合 ${score} 点の流れです。${monthSummary}`,
     theoryAdviceText: (sipsinLabel, unseongLabel) =>
@@ -227,7 +237,8 @@ const I18N: Record<LangCode, SectionStrings> = {
     theoryDetailTitle: 'Lectura Detallada',
     theoryAdviceTitle: 'Consejo Práctico',
     theoryCautionTitle: 'Precaución',
-    theoryFlowTitle: 'Relaciones y Finanzas',
+    theoryRelationshipTitle: 'Relaciones',
+    theoryWealthTitle: 'Flujo Financiero',
     theoryDetailText: (birthGanji, todayGanji, sipsinLabel, unseongLabel, score, monthSummary) =>
       `Para el pilar diario ${birthGanji}, hoy (${todayGanji}) marca ${score} puntos con '${sipsinLabel}' y '${unseongLabel}'.${monthSummary}`,
     theoryAdviceText: (sipsinLabel, unseongLabel) =>
@@ -254,11 +265,10 @@ const FIELD_LABELS: Record<string, Record<LangCode, string>> = {
   tip: { ko: '오늘의 행동 조언', en: 'Tip', zh: '实用提示', ja: 'ヒント', es: 'Consejo' },
   caution: { ko: '오늘의 주의점', en: 'Caution', zh: '注意事项', ja: '注意点', es: 'Precaución' },
   warning: { ko: '오늘의 주의점', en: 'Warning', zh: '警示', ja: '警告', es: 'Advertencia' },
-  relationsMoney: { ko: '대인·재물 흐름', en: 'Relationships & Wealth', zh: '人际与财运', ja: '対人・金運の流れ', es: 'Relaciones y Finanzas' },
+  relationship: { ko: '대인 관계', en: 'Relationships', zh: '人际关系', ja: '対人関係', es: 'Relaciones' },
   love: { ko: '대인·애정운', en: 'Relationships & Love', zh: '人际与感情', ja: '対人・恋愛運', es: 'Relaciones y Amor' },
-  relationship: { ko: '대인·애정운', en: 'Relationships', zh: '人际关系', ja: '対人関係', es: 'Relaciones' },
+  wealth: { ko: '재물 흐름', en: 'Wealth Flow', zh: '财运流向', ja: '金運の流れ', es: 'Flujo Financiero' },
   money: { ko: '재물·금전운', en: 'Wealth & Money', zh: '财运', ja: '金運', es: 'Finanzas' },
-  wealth: { ko: '재물·금전운', en: 'Wealth', zh: '财富运', ja: '財産運', es: 'Riqueza' },
   work: { ko: '학업·업무운', en: 'Study & Work', zh: '学业与工作', ja: '学業・仕事運', es: 'Estudio y Trabajo' },
   career: { ko: '학업·업무운', en: 'Career', zh: '事业运', ja: '仕事運', es: 'Carrera' },
   health: { ko: '건강운', en: 'Health', zh: '健康运', ja: '健康運', es: 'Salud' },
@@ -275,11 +285,10 @@ const EXTRA_CARD_KEYS = [
   'tip',
   'caution',
   'warning',
-  'relationsMoney',
-  'love',
   'relationship',
-  'money',
+  'love',
   'wealth',
+  'money',
   'work',
   'career',
   'health',
@@ -757,6 +766,18 @@ const UNSEONG_DETAIL_MAP: Record<
   },
 };
 
+function toSafeText(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.message === 'string' && obj.message.trim()) return obj.message;
+    if (typeof obj.summary === 'string' && obj.summary.trim()) return obj.summary;
+    if (typeof obj.title === 'string' && obj.title.trim()) return obj.title;
+  }
+  return fallback;
+}
+
 function resolveSipsinText(code: string | undefined, label: string | undefined, lang: LangCode): string {
   const c = String(code || '').trim().toUpperCase();
   if (c && SIPSIN_MAP[c]) {
@@ -856,9 +877,8 @@ function formatLeafValue(val: unknown, lang: LangCode): string {
   return '';
 }
 
-function buildRelationsMoneyText(
+function buildFallbackRelationText(
   sipsinCode: string,
-  sipsinLabel: string,
   unseongCode: string,
   unseongLabel: string,
   lang: LangCode
@@ -868,15 +888,33 @@ function buildRelationsMoneyText(
     SIPSIN_RELATION_MAP[sipsinCode]?.[lang] ||
     SIPSIN_RELATION_MAP[sipsinCode]?.ko ||
     s.defaultRelationTip(unseongLabel);
+  const unseongEntry = UNSEONG_DETAIL_MAP[unseongCode];
+  const relTip =
+    unseongEntry?.relTip[lang] ||
+    unseongEntry?.relTip.ko ||
+    s.defaultRelationTip(unseongLabel);
+
+  return `${relBase}. ${relTip}`;
+}
+
+function buildFallbackWealthText(
+  sipsinCode: string,
+  unseongCode: string,
+  unseongLabel: string,
+  lang: LangCode
+): string {
+  const s = I18N[lang];
   const moneyBase =
     SIPSIN_MONEY_MAP[sipsinCode]?.[lang] ||
     SIPSIN_MONEY_MAP[sipsinCode]?.ko ||
     s.defaultMoneyTip(unseongLabel);
   const unseongEntry = UNSEONG_DETAIL_MAP[unseongCode];
-  const relTip = unseongEntry?.relTip[lang] || unseongEntry?.relTip.ko || s.defaultRelationTip(unseongLabel);
-  const moneyTip = unseongEntry?.moneyTip[lang] || unseongEntry?.moneyTip.ko || s.defaultMoneyTip(unseongLabel);
+  const moneyTip =
+    unseongEntry?.moneyTip[lang] ||
+    unseongEntry?.moneyTip.ko ||
+    s.defaultMoneyTip(unseongLabel);
 
-  return `• ${s.relationPrefix} (${sipsinLabel}): ${relBase}. ${relTip}\n• ${s.moneyPrefix} (${unseongLabel}): ${moneyBase}. ${moneyTip}`;
+  return `${moneyBase}. ${moneyTip}`;
 }
 
 function buildTheoryFallbackCards(
@@ -894,7 +932,7 @@ function buildTheoryFallbackCards(
   const birthGanji = data.ganji?.birthDayGanji || s.birthGanji;
   const todayGanji = data.ganji?.todayGanji || s.todayGanji;
   const monthItem = monthlyFortunes?.find((m) => m.month === monthUsed);
-  const monthSummary = monthItem?.summary ? ` ${monthItem.summary}` : '';
+  const monthSummary = monthItem?.summary ? ` ${toSafeText(monthItem.summary)}` : '';
 
   return [
     {
@@ -921,9 +959,14 @@ function buildTheoryFallbackCards(
       text: s.theoryCautionText(sipsinLabel, unseongLabel),
     },
     {
-      key: 'theory_relations_money',
-      title: s.theoryFlowTitle,
-      text: buildRelationsMoneyText(sipsinCode, sipsinLabel, unseongCode, unseongLabel, lang),
+      key: 'theory_relationship',
+      title: s.theoryRelationshipTitle,
+      text: buildFallbackRelationText(sipsinCode, unseongCode, unseongLabel, lang),
+    },
+    {
+      key: 'theory_wealth',
+      title: s.theoryWealthTitle,
+      text: buildFallbackWealthText(sipsinCode, unseongCode, unseongLabel, lang),
     },
   ];
 }
@@ -938,8 +981,50 @@ function buildFlexibleCards(
   const s = I18N[lang];
   const cards: FortuneCardItem[] = [];
   const seen = new Set<string>();
+  const { relationship, wealth } = extractDailyRelationshipAndWealth(data?.content);
+
+  const pushExplicitCard = (key: string, title: string, rawText: string, primary = false) => {
+    const text = rawText.trim();
+    if (!text) return;
+    const dedup = `${title}::${text}`;
+    if (seen.has(dedup)) return;
+    seen.add(dedup);
+    cards.push({ key, title, text, primary });
+  };
 
   const pushCard = (key: string, rawVal: unknown, primary = false) => {
+    if (key === 'relationsMoney') {
+      pushExplicitCard(
+        'relationship',
+        FIELD_LABELS.relationship?.[lang] || FIELD_LABELS.relationship.ko,
+        relationship
+      );
+      pushExplicitCard(
+        'wealth',
+        FIELD_LABELS.wealth?.[lang] || FIELD_LABELS.wealth.ko,
+        wealth
+      );
+      return;
+    }
+
+    if (key === 'relationship' && relationship) {
+      pushExplicitCard(
+        'relationship',
+        FIELD_LABELS.relationship?.[lang] || FIELD_LABELS.relationship.ko,
+        relationship
+      );
+      return;
+    }
+
+    if (key === 'wealth' && wealth) {
+      pushExplicitCard(
+        'wealth',
+        FIELD_LABELS.wealth?.[lang] || FIELD_LABELS.wealth.ko,
+        wealth
+      );
+      return;
+    }
+
     const text = formatLeafValue(rawVal, lang);
     if (!text) return;
     const title = FIELD_LABELS[key]?.[lang] || FIELD_LABELS[key]?.ko || key;
@@ -956,7 +1041,7 @@ function buildFlexibleCards(
     content.forEach((item, idx) => {
       if (item && typeof item === 'object' && !Array.isArray(item)) {
         const obj = item as Record<string, unknown>;
-        const title = String(obj.title || obj.label || obj.category || s.itemFallbackTitle(idx));
+        const title = toSafeText(obj.title || obj.label || obj.category, s.itemFallbackTitle(idx));
         const text = formatLeafValue(
           obj.text ?? obj.summary ?? obj.description ?? obj.content ?? obj.value ?? obj,
           lang
@@ -977,7 +1062,7 @@ function buildFlexibleCards(
 
   for (const fieldKey of EXTRA_CARD_KEYS) {
     if (fieldKey in data) {
-      pushCard(fieldKey, data[fieldKey], cards.length === 0 && fieldKey === 'summary');
+      pushCard(fieldKey, (data as Record<string, unknown>)[fieldKey], cards.length === 0 && fieldKey === 'summary');
     }
   }
 
@@ -1000,6 +1085,7 @@ export const DailyFortuneSection: React.FC<DailyFortuneSectionProps> = ({
   const activeLang = normalizeLangCode(lang);
   const s = I18N[activeLang] || I18N.ko;
   const targetMonth = extractMonthFromDateStr(data?.date);
+  const safeErrorMsg = toSafeText(errorMsg);
 
   const composite = useMemo(() => {
     if (!data) return null;
@@ -1040,8 +1126,8 @@ export const DailyFortuneSection: React.FC<DailyFortuneSectionProps> = ({
         ? (data.content as Record<string, unknown>)
         : null;
 
-    const titleFromData = contentObj?.title ? String(contentObj.title).trim() : '';
-    const summaryFromData = contentObj?.summary ? String(contentObj.summary).trim() : '';
+    const titleFromData = contentObj?.title ? toSafeText(contentObj.title).trim() : '';
+    const summaryFromData = contentObj?.summary ? toSafeText(contentObj.summary).trim() : '';
 
     const grade = titleFromData || `${sipsinText} · ${unseongText}`;
     const score = composite.finalScore;
@@ -1109,7 +1195,7 @@ export const DailyFortuneSection: React.FC<DailyFortuneSectionProps> = ({
       {isLoading && !data && (
         <div className="status-panel">{s.loading}</div>
       )}
-      {errorMsg && <div className="status-panel error">{errorMsg}</div>}
+      {safeErrorMsg && <div className="status-panel error">{safeErrorMsg}</div>}
 
       {data && review && composite && (
         <div className="daily-fortune-body">
@@ -1163,9 +1249,9 @@ export const DailyFortuneSection: React.FC<DailyFortuneSectionProps> = ({
                 key={card.key}
                 className={`daily-fortune-item-card${card.primary ? ' is-primary' : ''}`}
               >
-                <div className="daily-fortune-item-title">{card.title}</div>
+                <div className="daily-fortune-item-title">{toSafeText(card.title)}</div>
                 <p className="daily-fortune-item-text" style={{ whiteSpace: 'pre-line' }}>
-                  {card.text}
+                  {toSafeText(card.text)}
                 </p>
               </div>
             ))}

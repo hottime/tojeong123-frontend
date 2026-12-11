@@ -1,13 +1,14 @@
-import React, { useEffect, useRef } from 'react';
 import { IonContent, IonHeader, IonPage, IonTitle, IonToolbar } from '@ionic/react';
-import { UI_TEXTS, type LangCode } from './utils/i18n';
-import { TojeongHeader } from './components/TojeongHeader';
-import { RecentLookupBar } from './components/RecentLookupBar';
+import React from 'react';
+
+import { DailyFortuneSection } from './components/DailyFortuneSection';
+import { FortuneDetail } from './components/FortuneDetail';
 import { FortuneForm } from './components/FortuneForm';
 import { FortuneSummary } from './components/FortuneSummary';
-import { FortuneDetail } from './components/FortuneDetail';
-import { DailyFortuneSection } from './components/DailyFortuneSection';
+import { RecentLookupBar } from './components/RecentLookupBar';
+import { TojeongHeader } from './components/TojeongHeader';
 import { useTojeongApp } from './hooks/useTojeongApp';
+import { UI_TEXTS, type LangCode } from './utils/i18n';
 
 import './styles/Home.css';
 
@@ -60,7 +61,6 @@ const App: React.FC = () => {
     history,
     shareStatus,
     handleSubmitForm,
-    refreshDailyFortune,
     handleReplayHistory,
     handleClearHistory,
     handleShareResult,
@@ -70,46 +70,6 @@ const App: React.FC = () => {
 
   const activeLang = (UI_TEXTS[lang] ? lang : 'ko') as LangCode;
   const t = UI_TEXTS[activeLang] || UI_TEXTS.ko;
-
-  const prevLangRef = useRef<LangCode | null>(null);
-  const latestQueryRef = useRef(activeQuery);
-  const submitFnRef = useRef(handleSubmitForm);
-  const refreshDailyFnRef = useRef(refreshDailyFortune);
-
-  latestQueryRef.current = activeQuery;
-  submitFnRef.current = handleSubmitForm;
-  refreshDailyFnRef.current = refreshDailyFortune;
-
-  // 실제 activeLang 값이 바뀔 때만 1회 동기화 (activeQuery/함수 참조 변화만으로는 재실행하지 않음)
-  useEffect(() => {
-    if (prevLangRef.current === null) {
-      prevLangRef.current = activeLang;
-      return;
-    }
-
-    if (prevLangRef.current === activeLang) {
-      return;
-    }
-    prevLangRef.current = activeLang;
-
-    const currentQuery = latestQueryRef.current;
-    if (!currentQuery?.values) return;
-
-    const timerId = window.setTimeout(() => {
-      void Promise.allSettled([
-        typeof refreshDailyFnRef.current === 'function'
-          ? refreshDailyFnRef.current({ lang: activeLang })
-          : Promise.resolve(),
-        typeof submitFnRef.current === 'function'
-          ? submitFnRef.current(currentQuery.values, { lang: activeLang })
-          : Promise.resolve(),
-      ]);
-    }, 150);
-
-    return () => {
-      window.clearTimeout(timerId);
-    };
-  }, [activeLang]);
 
   const pageTitle = PAGE_TITLES[activeLang] || PAGE_TITLES.ko;
   const loadingText = t?.form?.loadingText || LOADING_LABELS[activeLang] || LOADING_LABELS.ko;

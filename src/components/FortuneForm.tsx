@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
+
 import { UI_TEXTS } from '../utils/i18n';
 
 export interface FortuneFormValues {
@@ -24,10 +25,16 @@ const FALLBACK_VALUES: FortuneFormValues = {
   includeModern: true,
 };
 
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, idx) => idx + 1);
+
+function normalizeLeapMonth(calendar: 'solar' | 'lunar', isLeapMonth: boolean): boolean {
+  return calendar === 'solar' ? false : Boolean(isLeapMonth);
+}
+
 function parseBirthDate(dateStr: string): { year: number; month: number; day: number } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateStr || '').trim());
   if (!match) {
-    return { year: 1970, month: 9, day: 16 };
+    return { year: 2006, month: 2, day: 14 };
   }
   return {
     year: Number(match[1]),
@@ -55,42 +62,58 @@ export const FortuneForm: React.FC<FortuneFormProps> = ({
   texts = UI_TEXTS.ko.form,
   isLoading = false,
 }) => {
+  const normalizedInitialLeap = normalizeLeapMonth(
+    initialValues.calendar,
+    initialValues.isLeapMonth
+  );
+
   const [birthDate, setBirthDate] = useState<string>(initialValues.birthDate);
   const [calendar, setCalendar] = useState<'solar' | 'lunar'>(initialValues.calendar);
   const [targetYear, setTargetYear] = useState<number>(initialValues.targetYear);
-  const [isLeapMonth, setIsLeapMonth] = useState<boolean>(initialValues.isLeapMonth);
+  const [isLeapMonth, setIsLeapMonth] = useState<boolean>(normalizedInitialLeap);
   const [includeModern, setIncludeModern] = useState<boolean>(initialValues.includeModern);
 
-  useEffect(() => {
-    setBirthDate(initialValues.birthDate);
-    setCalendar(initialValues.calendar);
-    setTargetYear(initialValues.targetYear);
-    setIsLeapMonth(initialValues.calendar === 'solar' ? false : initialValues.isLeapMonth);
-    setIncludeModern(initialValues.includeModern);
-  }, [initialValues]);
+  const [prevInitialValues, setPrevInitialValues] = useState<FortuneFormValues>({
+    birthDate: initialValues.birthDate,
+    calendar: initialValues.calendar,
+    targetYear: initialValues.targetYear,
+    isLeapMonth: normalizedInitialLeap,
+    includeModern: initialValues.includeModern,
+  });
+
+  if (
+    prevInitialValues.birthDate !== initialValues.birthDate ||
+    prevInitialValues.calendar !== initialValues.calendar ||
+    prevInitialValues.targetYear !== initialValues.targetYear ||
+    prevInitialValues.isLeapMonth !== normalizedInitialLeap ||
+    prevInitialValues.includeModern !== initialValues.includeModern
+  ) {
+    const nextSnapshot: FortuneFormValues = {
+      birthDate: initialValues.birthDate,
+      calendar: initialValues.calendar,
+      targetYear: initialValues.targetYear,
+      isLeapMonth: normalizedInitialLeap,
+      includeModern: initialValues.includeModern,
+    };
+    setPrevInitialValues(nextSnapshot);
+    setBirthDate(nextSnapshot.birthDate);
+    setCalendar(nextSnapshot.calendar);
+    setTargetYear(nextSnapshot.targetYear);
+    setIsLeapMonth(nextSnapshot.isLeapMonth);
+    setIncludeModern(nextSnapshot.includeModern);
+  }
 
   const { year, month, day } = parseBirthDate(birthDate);
 
-  const yearOptions = useMemo(() => {
-    const startYear = Math.max(2030, targetYear + 5, year);
-    const endYear = Math.min(1920, year);
-    const list: number[] = [];
-    for (let y = startYear; y >= endYear; y -= 1) {
-      list.push(y);
-    }
-    return list;
-  }, [targetYear, year]);
-
-  const monthOptions = useMemo(
-    () => Array.from({ length: 12 }, (_, idx) => idx + 1),
-    []
-  );
+  const startYear = Math.max(2030, targetYear + 5, year);
+  const endYear = Math.min(1920, year);
+  const yearOptions: number[] = [];
+  for (let y = startYear; y >= endYear; y -= 1) {
+    yearOptions.push(y);
+  }
 
   const daysInMonth = getDaysInMonth(year, month);
-  const dayOptions = useMemo(
-    () => Array.from({ length: daysInMonth }, (_, idx) => idx + 1),
-    [daysInMonth]
-  );
+  const dayOptions = Array.from({ length: daysInMonth }, (_, idx) => idx + 1);
 
   const updateBirthPart = (nextYear: number, nextMonth: number, nextDay: number) => {
     setBirthDate(formatBirthDate(nextYear, nextMonth, nextDay));
@@ -148,7 +171,7 @@ export const FortuneForm: React.FC<FortuneFormProps> = ({
                     value={month}
                     onChange={(e) => updateBirthPart(year, Number(e.target.value), day)}
                   >
-                    {monthOptions.map((m) => (
+                    {MONTH_OPTIONS.map((m) => (
                       <option key={m} value={m}>
                         {String(m).padStart(2, '0')}월
                       </option>

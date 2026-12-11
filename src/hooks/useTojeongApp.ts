@@ -1,23 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { LangCode } from '../utils/i18n';
+
 import type { FortuneFormValues } from '../components/FortuneForm';
 import type { FortuneSummaryData } from '../components/FortuneSummary';
-import {
-  formatYmd,
-  mapFortuneResponse,
-  parseDateParts,
-  requestTojeongFortune,
-} from '../utils/tojeongApi';
-import {
-  getTodayKstYmd,
-  requestDailyFortune,
-  type DailyFortuneResult,
-} from '../utils/dailyFortuneApi';
-import {
-  fetchBirthdayWeather,
-  resolveBirthdayEvents,
-  type BirthdayCardItem,
-} from '../utils/birthdayService';
 import {
   buildHistoryId,
   clearHistory,
@@ -27,10 +11,27 @@ import {
   upsertHistoryItem,
 } from '../storage/skyStorage';
 import type { ActiveLookupQuery, SkyHistoryItem } from '../types/fortune';
+import {
+  fetchBirthdayWeather,
+  resolveBirthdayEvents,
+  type BirthdayCardItem,
+} from '../utils/birthdayService';
+import {
+  getTodayKstYmd,
+  requestDailyFortune,
+  type DailyFortuneResult,
+} from '../utils/dailyFortuneApi';
+import type { LangCode } from '../utils/i18n';
+import {
+  formatYmd,
+  mapFortuneResponse,
+  parseDateParts,
+  requestTojeongFortune,
+} from '../utils/tojeongApi';
 
 export const DEFAULT_FORM_VALUES: FortuneFormValues = {
-  birthDate: '1970-09-16',
-  calendar: 'lunar',
+  birthDate: '2006-02-14',
+  calendar: 'solar',
   targetYear: 2027,
   isLeapMonth: false,
   includeModern: true,
@@ -41,6 +42,30 @@ const VALID_LANGS: LangCode[] = ['ko', 'en', 'zh', 'ja', 'es'];
 export interface LookupOptions {
   lang?: LangCode;
   signal?: AbortSignal;
+}
+
+export interface UseTojeongAppReturn {
+  lang: LangCode;
+  setLang: (nextLang: LangCode) => void;
+  formValues: FortuneFormValues;
+  activeQuery: ActiveLookupQuery | null;
+  mapped: ReturnType<typeof mapFortuneResponse> | null;
+  summaryData: FortuneSummaryData | null;
+  isLoading: boolean;
+  errorMsg: string;
+  eventIndex: number;
+  dailyFortune: DailyFortuneResult | null;
+  dailyLoading: boolean;
+  dailyError: string;
+  history: SkyHistoryItem[];
+  shareStatus: string;
+  handleSubmitForm: (values: FortuneFormValues, options?: LookupOptions) => void;
+  refreshDailyFortune: (options?: LookupOptions) => void;
+  handleReplayHistory: (item: SkyHistoryItem) => void;
+  handleClearHistory: () => void;
+  handleShareResult: () => Promise<void>;
+  prevEvent: () => void;
+  nextEvent: () => void;
 }
 
 function extractErrorMessage(err: unknown, fallback: string): string {
@@ -183,8 +208,11 @@ function mergeSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal {
   return controller.signal;
 }
 
-export function useTojeongApp() {
-  const [lang, setLang] = useState<LangCode>('ko');
+export function useTojeongApp(): UseTojeongAppReturn {
+  const [lang, setLang] = useState<LangCode>(() => {
+    const fromQuery = parseQueryParams();
+    return fromQuery?.lang || 'ko';
+  });
   const [formValues, setFormValues] = useState<FortuneFormValues>(() => {
     const fromQuery = parseQueryParams();
     return fromQuery ? fromQuery.values : loadSavedPrefs(DEFAULT_FORM_VALUES);
@@ -203,8 +231,8 @@ export function useTojeongApp() {
   const [history, setHistory] = useState<SkyHistoryItem[]>(() => loadHistory());
   const [shareStatus, setShareStatus] = useState<string>('');
 
-  const [weatherInfo, setWeatherInfo] = useState<BirthdayCardItem>({ main: '-', sub: '' });
-  const [events, setEvents] = useState<BirthdayCardItem[]>([]);
+  const [fetchedWeatherInfo, setFetchedWeatherInfo] = useState<BirthdayCardItem | null>(null);
+  const [fetchedEvents, setFetchedEvents] = useState<BirthdayCardItem[] | null>(null);
 
   // 진행 중 요청 취소 및 최신 요청 순서 보장용 Ref
   const mainAbortRef = useRef<AbortController | null>(null);
@@ -213,8 +241,11 @@ export function useTojeongApp() {
   const dailySeqRef = useRef<number>(0);
   const prevLangRef = useRef<LangCode | null>(null);
   const activeQueryRef = useRef<ActiveLookupQuery | null>(null);
+  const didAutoRunRef = useRef<boolean>(false);
 
-  activeQueryRef.current = activeQuery;
+  useEffect(() => {
+    activeQueryRef.current = activeQuery;
+  }, [activeQuery]);
 
   const fetchDailyForValues = useCallback(
     async (
@@ -271,6 +302,11 @@ export function useTojeongApp() {
     []
   );
 
+  const mapped = useMemo(() => {
+    if (!lastApiData || !activeQuery) return null;
+    return mapFortuneResponse(lastApiData, activeQuery.values, activeQuery.lang, true);
+  }, [lastApiData, activeQuery]);
+
   const runLookup = useCallback(
     async (
       values: FortuneFormValues,
@@ -294,6 +330,8 @@ export function useTojeongApp() {
       setErrorMsg('');
       setShareStatus('');
       setEventIndex(0);
+      setFetchedWeatherInfo(null);
+      setFetchedEvents(null);
 
       try {
         const data = await (requestTojeongFortune as any)(
@@ -304,8 +342,56 @@ export function useTojeongApp() {
 
         if (signal.aborted || seq !== mainSeqRef.current) return;
 
+        const nextMapped = mapFortuneResponse(data, normalizedValues, targetLang, true);
+        const calLabel = normalizedValues.calendar === 'lunar' ? '음' : '양';
+        const summaryTitle = `${normalizedValues.birthDate}(${calLabel}) · ${normalizedValues.targetYear}`;
+        const gwaeLabel = (nextMapped.summary?.gwaeCode || '').trim();
+        const modernLead = (nextMapped.detail?.modernSummary || '')
+          .split(/[.!?]\s/)[0]
+          .trim();
+        const headline =
+          [gwaeLabel, modernLead].filter(Boolean).join(' · ') ||
+          `${normalizedValues.targetYear}년 풀이`;
+
+        const updatedHistory = upsertHistoryItem({
+          id: buildHistoryId(normalizedValues, targetLang),
+          params: normalizedValues,
+          lang: targetLang,
+          summaryTitle,
+          headline,
+          viewedAt: new Date().toISOString(),
+        });
+
         setLastApiData(data);
         setActiveQuery({ values: normalizedValues, lang: targetLang });
+        setHistory(updatedHistory);
+
+        const solarDate = resolveSolarDate(normalizedValues, data, nextMapped.summary);
+        const backendEvents = extractBackendEvents(data);
+
+        void Promise.allSettled([
+          fetchBirthdayWeather(solarDate, targetLang),
+          resolveBirthdayEvents(backendEvents, solarDate, targetLang),
+        ]).then(([weatherRes, eventsRes]) => {
+          if (signal.aborted || seq !== mainSeqRef.current) return;
+
+          if (
+            weatherRes.status === 'fulfilled' &&
+            weatherRes.value?.main &&
+            weatherRes.value.main !== '-'
+          ) {
+            setFetchedWeatherInfo(weatherRes.value);
+          }
+
+          if (
+            eventsRes.status === 'fulfilled' &&
+            Array.isArray(eventsRes.value) &&
+            eventsRes.value.length > 0
+          ) {
+            setFetchedEvents(eventsRes.value);
+          }
+        });
+
         void fetchDailyForValues(normalizedValues, targetLang, signal);
       } catch (err: unknown) {
         if ((err as { name?: string })?.name === 'AbortError' || signal.aborted) return;
@@ -330,114 +416,42 @@ export function useTojeongApp() {
     [formValues, lang, fetchDailyForValues]
   );
 
-  // 초기 URL 쿼리 파라미터 반영
+  // 초기 URL 쿼리 파라미터 자동 실행 반영 (외부 URL 파라미터 동기화용 비동기 스케줄링)
   useEffect(() => {
+    if (didAutoRunRef.current) return;
+    didAutoRunRef.current = true;
+
     const fromQuery = parseQueryParams();
-    if (!fromQuery) return;
+    if (!fromQuery?.autoRun) return;
     const nextLang = fromQuery.lang || lang;
-    if (fromQuery.lang) setLang(fromQuery.lang);
-    if (fromQuery.autoRun) {
+
+    const timerId = window.setTimeout(() => {
       void runLookup(fromQuery.values, nextLang);
-    }
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 실제 lang 값이 변경될 때만 기존 조회 조건 기준으로 1회 재조회
+  // 언어 변경 시 자동 API 재조회 비활성화 (UI 언어 상태만 변경)
   useEffect(() => {
-    if (prevLangRef.current === null) {
-      prevLangRef.current = lang;
-      return;
-    }
-
-    if (prevLangRef.current === lang) {
-      return;
-    }
     prevLangRef.current = lang;
-
-    const currentQuery = activeQueryRef.current;
-    if (!currentQuery?.values) return;
-
-    void runLookup(currentQuery.values, lang);
-  }, [lang, runLookup]);
-
-  const mapped = useMemo(() => {
-    if (!lastApiData || !activeQuery) return null;
-    return mapFortuneResponse(lastApiData, activeQuery.values, activeQuery.lang, true);
-  }, [lastApiData, activeQuery]);
-
-  useEffect(() => {
-    if (!mapped || !activeQuery) return;
-    const calLabel = activeQuery.values.calendar === 'lunar' ? '음' : '양';
-    const summaryTitle = `${activeQuery.values.birthDate}(${calLabel}) · ${activeQuery.values.targetYear}`;
-    const gwaeLabel = (mapped.summary?.gwaeCode || '').trim();
-    const modernLead = (mapped.detail?.modernSummary || '').split(/[.!?]\s/)[0].trim();
-    const headline =
-      [gwaeLabel, modernLead].filter(Boolean).join(' · ') ||
-      `${activeQuery.values.targetYear}년 풀이`;
-
-    const updated = upsertHistoryItem({
-      id: buildHistoryId(activeQuery.values, activeQuery.lang),
-      params: activeQuery.values,
-      lang: activeQuery.lang,
-      summaryTitle,
-      headline,
-      viewedAt: new Date().toISOString(),
-    });
-    setHistory(updated);
-  }, [mapped, activeQuery]);
-
-  useEffect(() => {
-    if (!mapped || !lastApiData || !activeQuery) {
-      setWeatherInfo({ main: '-', sub: '' });
-      setEvents([]);
-      return;
-    }
-
-    let cancelled = false;
-    const solarDate = resolveSolarDate(activeQuery.values, lastApiData, mapped.summary);
-    const backendEvents = extractBackendEvents(lastApiData);
-
-    setWeatherInfo(mapped.summary.weatherInfo || { main: '-', sub: '' });
-    setEvents(backendEvents || mapped.summary.events || []);
-
-    (async () => {
-      const [weatherRes, eventsRes] = await Promise.allSettled([
-        fetchBirthdayWeather(solarDate, activeQuery.lang),
-        resolveBirthdayEvents(backendEvents, solarDate, activeQuery.lang),
-      ]);
-
-      if (cancelled) return;
-
-      if (
-        weatherRes.status === 'fulfilled' &&
-        weatherRes.value?.main &&
-        weatherRes.value.main !== '-'
-      ) {
-        setWeatherInfo(weatherRes.value);
-      }
-
-      if (
-        eventsRes.status === 'fulfilled' &&
-        Array.isArray(eventsRes.value) &&
-        eventsRes.value.length > 0
-      ) {
-        setEvents(eventsRes.value);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [lastApiData, mapped, activeQuery]);
+  }, [lang]);
 
   const summaryData: FortuneSummaryData | null = useMemo(() => {
     if (!mapped) return null;
+    const backendEvents = extractBackendEvents(lastApiData);
     return {
       ...mapped.summary,
-      weatherInfo,
-      events: events.length > 0 ? events : mapped.summary.events,
+      weatherInfo: fetchedWeatherInfo || mapped.summary.weatherInfo || { main: '-', sub: '' },
+      events:
+        fetchedEvents && fetchedEvents.length > 0
+          ? fetchedEvents
+          : backendEvents || mapped.summary.events || [],
     };
-  }, [mapped, weatherInfo, events]);
+  }, [mapped, lastApiData, fetchedWeatherInfo, fetchedEvents]);
 
   const handleSubmitForm = useCallback(
     (values: FortuneFormValues, options?: LookupOptions) => {
