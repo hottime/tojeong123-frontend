@@ -70,46 +70,46 @@ const App: React.FC = () => {
 
   const activeLang = (UI_TEXTS[lang] ? lang : 'ko') as LangCode;
   const t = UI_TEXTS[activeLang] || UI_TEXTS.ko;
-  const isFirstRenderRef = useRef(true);
-  const langSyncSeqRef = useRef(0);
 
-  // 언어가 바뀔 때 이미 조회된 조건이 있으면 새 언어로 오늘의 운세 및 토정비결을 다시 불러옵니다.
+  const prevLangRef = useRef<LangCode | null>(null);
+  const latestQueryRef = useRef(activeQuery);
+  const submitFnRef = useRef(handleSubmitForm);
+  const refreshDailyFnRef = useRef(refreshDailyFortune);
+
+  latestQueryRef.current = activeQuery;
+  submitFnRef.current = handleSubmitForm;
+  refreshDailyFnRef.current = refreshDailyFortune;
+
+  // 실제 activeLang 값이 바뀔 때만 1회 동기화 (activeQuery/함수 참조 변화만으로는 재실행하지 않음)
   useEffect(() => {
-    if (isFirstRenderRef.current) {
-      isFirstRenderRef.current = false;
+    if (prevLangRef.current === null) {
+      prevLangRef.current = activeLang;
       return;
     }
 
-    if (!activeQuery) return;
+    if (prevLangRef.current === activeLang) {
+      return;
+    }
+    prevLangRef.current = activeLang;
 
-    const seq = ++langSyncSeqRef.current;
-    const controller = new AbortController();
+    const currentQuery = latestQueryRef.current;
+    if (!currentQuery?.values) return;
 
-    const syncByLang = async () => {
-      try {
-        await Promise.all([
-          typeof refreshDailyFortune === 'function'
-            ? refreshDailyFortune({ lang: activeLang, signal: controller.signal })
-            : Promise.resolve(),
-          typeof handleSubmitForm === 'function' && activeQuery?.values
-            ? handleSubmitForm(activeQuery.values, {
-                lang: activeLang,
-                signal: controller.signal,
-              })
-            : Promise.resolve(),
-        ]);
-      } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return;
-        if (seq !== langSyncSeqRef.current) return;
-      }
-    };
-
-    syncByLang();
+    const timerId = window.setTimeout(() => {
+      void Promise.allSettled([
+        typeof refreshDailyFnRef.current === 'function'
+          ? refreshDailyFnRef.current({ lang: activeLang })
+          : Promise.resolve(),
+        typeof submitFnRef.current === 'function'
+          ? submitFnRef.current(currentQuery.values, { lang: activeLang })
+          : Promise.resolve(),
+      ]);
+    }, 150);
 
     return () => {
-      controller.abort();
+      window.clearTimeout(timerId);
     };
-  }, [activeLang, activeQuery, handleSubmitForm, refreshDailyFortune]);
+  }, [activeLang]);
 
   const pageTitle = PAGE_TITLES[activeLang] || PAGE_TITLES.ko;
   const loadingText = t?.form?.loadingText || LOADING_LABELS[activeLang] || LOADING_LABELS.ko;

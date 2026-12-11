@@ -43,6 +43,58 @@ export interface LookupOptions {
   signal?: AbortSignal;
 }
 
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (!err) return fallback;
+  if (typeof err === 'string') return err.trim() || fallback;
+
+  if (typeof err === 'object') {
+    const record = err as {
+      message?: unknown;
+      error?: unknown;
+      code?: unknown;
+      data?: { error?: unknown; message?: unknown };
+    };
+
+    if (typeof record.message === 'string' && record.message.trim()) {
+      return record.message.trim();
+    }
+
+    if (typeof record.error === 'string' && record.error.trim()) {
+      return record.error.trim();
+    }
+
+    if (record.error && typeof record.error === 'object') {
+      const nested = record.error as { message?: unknown; code?: unknown };
+      if (typeof nested.message === 'string' && nested.message.trim()) {
+        return nested.message.trim();
+      }
+      if (typeof nested.code === 'string' && nested.code.trim()) {
+        return nested.code.trim();
+      }
+    }
+
+    if (record.data?.error && typeof record.data.error === 'object') {
+      const nestedDataErr = record.data.error as { message?: unknown; code?: unknown };
+      if (typeof nestedDataErr.message === 'string' && nestedDataErr.message.trim()) {
+        return nestedDataErr.message.trim();
+      }
+      if (typeof nestedDataErr.code === 'string' && nestedDataErr.code.trim()) {
+        return nestedDataErr.code.trim();
+      }
+    }
+
+    if (typeof record.data?.message === 'string' && record.data.message.trim()) {
+      return record.data.message.trim();
+    }
+
+    if (typeof record.code === 'string' && record.code.trim()) {
+      return record.code.trim();
+    }
+  }
+
+  return fallback;
+}
+
 function parseQueryParams(): {
   values: FortuneFormValues;
   lang?: LangCode;
@@ -159,7 +211,10 @@ export function useTojeongApp() {
   const dailyAbortRef = useRef<AbortController | null>(null);
   const mainSeqRef = useRef<number>(0);
   const dailySeqRef = useRef<number>(0);
-  const isFirstLangEffectRef = useRef<boolean>(true);
+  const prevLangRef = useRef<LangCode | null>(null);
+  const activeQueryRef = useRef<ActiveLookupQuery | null>(null);
+
+  activeQueryRef.current = activeQuery;
 
   const fetchDailyForValues = useCallback(
     async (
@@ -188,11 +243,24 @@ export function useTojeongApp() {
         });
 
         if (signal.aborted || seq !== dailySeqRef.current) return;
-        setDailyFortune(res);
-      } catch (err: any) {
-        if (err?.name === 'AbortError' || signal.aborted) return;
+
+        if (res && typeof res === 'object' && res.ok === false) {
+          setDailyError(
+            extractErrorMessage(res, '오늘의 운세 조회 중 오류가 발생했습니다.')
+          );
+          setDailyFortune(null);
+          return;
+        }
+
+        const payload =
+          res && typeof res === 'object' && 'data' in res && res.data ? res.data : res;
+        setDailyFortune(payload);
+      } catch (err: unknown) {
+        if ((err as { name?: string })?.name === 'AbortError' || signal.aborted) return;
         if (seq === dailySeqRef.current) {
-          setDailyError(err?.message || '오늘의 운세 조회 중 오류가 발생했습니다.');
+          setDailyError(
+            extractErrorMessage(err, '오늘의 운세 조회 중 오류가 발생했습니다.')
+          );
         }
       } finally {
         if (seq === dailySeqRef.current) {
@@ -239,10 +307,10 @@ export function useTojeongApp() {
         setLastApiData(data);
         setActiveQuery({ values: normalizedValues, lang: targetLang });
         void fetchDailyForValues(normalizedValues, targetLang, signal);
-      } catch (err: any) {
-        if (err?.name === 'AbortError' || signal.aborted) return;
+      } catch (err: unknown) {
+        if ((err as { name?: string })?.name === 'AbortError' || signal.aborted) return;
         if (seq === mainSeqRef.current) {
-          setErrorMsg(err?.message || '조회 중 오류가 발생했습니다.');
+          setErrorMsg(extractErrorMessage(err, '조회 중 오류가 발생했습니다.'));
         }
       } finally {
         if (seq === mainSeqRef.current) {
@@ -255,11 +323,11 @@ export function useTojeongApp() {
 
   const refreshDailyFortune = useCallback(
     (options?: LookupOptions) => {
-      const targetValues = activeQuery?.values || formValues;
+      const targetValues = activeQueryRef.current?.values || formValues;
       const targetLang = options?.lang ?? lang;
       void fetchDailyForValues(targetValues, targetLang, options?.signal);
     },
-    [activeQuery, formValues, lang, fetchDailyForValues]
+    [formValues, lang, fetchDailyForValues]
   );
 
   // 초기 URL 쿼리 파라미터 반영
@@ -274,25 +342,23 @@ export function useTojeongApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // lang 변경 시 이미 조회된 조건(activeQuery)이 있다면 이전 요청을 취소하고 새 언어로 재조회
+  // 실제 lang 값이 변경될 때만 기존 조회 조건 기준으로 1회 재조회
   useEffect(() => {
-    if (isFirstLangEffectRef.current) {
-      isFirstLangEffectRef.current = false;
+    if (prevLangRef.current === null) {
+      prevLangRef.current = lang;
       return;
     }
 
-    if (!activeQuery) return;
-    if (activeQuery.lang === lang && lastApiData && dailyFortune) return;
+    if (prevLangRef.current === lang) {
+      return;
+    }
+    prevLangRef.current = lang;
 
-    const controller = new AbortController();
-    void runLookup(activeQuery.values, lang, controller.signal);
+    const currentQuery = activeQueryRef.current;
+    if (!currentQuery?.values) return;
 
-    return () => {
-      controller.abort();
-      mainAbortRef.current?.abort();
-      dailyAbortRef.current?.abort();
-    };
-  }, [lang, activeQuery, lastApiData, dailyFortune, runLookup]);
+    void runLookup(currentQuery.values, lang);
+  }, [lang, runLookup]);
 
   const mapped = useMemo(() => {
     if (!lastApiData || !activeQuery) return null;
