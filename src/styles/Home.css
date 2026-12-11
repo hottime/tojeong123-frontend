@@ -647,6 +647,137 @@ button.share-btn {
   line-height: 1.5;
 }
 
+/* 4-2. 오늘의 운세 섹션 */
+.daily-fortune-panel {
+  margin-top: 16px;
+}
+
+.daily-fortune-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(27, 29, 30, 0.12);
+}
+
+.daily-fortune-header h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #1b1d1e;
+}
+
+.daily-fortune-header button.share-btn {
+  flex-shrink: 0;
+}
+
+.daily-fortune-date {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #5c6066;
+  line-height: 1.45;
+}
+
+.daily-fortune-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.daily-fortune-review {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #fbf8f1;
+  border: 1px solid rgba(90, 72, 54, 0.18);
+  border-left: 4px solid #2c3e35;
+}
+
+.daily-fortune-review-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.daily-review-grade {
+  font-weight: 700;
+  font-size: 13.5px;
+  color: #2c3e35;
+}
+
+.daily-review-score {
+  font-weight: 700;
+  font-size: 14px;
+  color: #1b1d1e;
+}
+
+.daily-fortune-review-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: #1b1d1e;
+  word-break: keep-all;
+}
+
+.daily-fortune-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.daily-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #5c6066;
+  background: rgba(90, 72, 54, 0.08);
+  border: 1px solid rgba(90, 72, 54, 0.12);
+}
+
+.daily-fortune-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.daily-fortune-item-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(27, 29, 30, 0.14);
+  background: rgba(255, 255, 255, 0.84);
+  color: #1b1d1e;
+  box-shadow: 0 2px 8px rgba(27, 29, 30, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.daily-fortune-item-card.is-primary {
+  grid-column: 1 / -1;
+  background: #fbf8f1;
+  border-color: rgba(44, 62, 53, 0.28);
+}
+
+.daily-fortune-item-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #5c6066;
+}
+
+.daily-fortune-item-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: #1b1d1e;
+  white-space: pre-line;
+  word-break: keep-all;
+}
+
 /* 5. 반응형 */
 @media (max-width: 760px) {
   .form-layout {
@@ -660,12 +791,14 @@ button.share-btn {
   }
 
   .birthday-grid,
-  .months-grid {
+  .months-grid,
+  .daily-fortune-grid {
     grid-template-columns: 1fr;
   }
 
   .total-fortune-card,
-  .month-card {
+  .month-card,
+  .daily-fortune-item-card {
     padding: 14px;
   }
 }

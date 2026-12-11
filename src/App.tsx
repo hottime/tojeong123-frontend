@@ -6,6 +6,7 @@ import { RecentLookupBar } from './components/RecentLookupBar';
 import { FortuneForm } from './components/FortuneForm';
 import { FortuneSummary } from './components/FortuneSummary';
 import { FortuneDetail } from './components/FortuneDetail';
+import { DailyFortuneSection } from './components/DailyFortuneSection';
 import { useTojeongApp } from './hooks/useTojeongApp';
 
 import './styles/Home.css';
@@ -21,9 +22,13 @@ const App: React.FC = () => {
     isLoading,
     errorMsg,
     eventIndex,
+    dailyFortune,
+    dailyLoading,
+    dailyError,
     history,
     shareStatus,
     handleSubmitForm,
+    refreshDailyFortune,
     handleReplayHistory,
     handleClearHistory,
     handleShareResult,
@@ -59,41 +64,56 @@ const App: React.FC = () => {
             isLoading={isLoading}
           />
 
+          <DailyFortuneSection
+            data={dailyFortune}
+            isLoading={dailyLoading}
+            errorMsg={dailyError}
+            onRefresh={refreshDailyFortune}
+          />
+
           {isLoading && <div className="panel status-panel">조회 중...</div>}
           {errorMsg && <div className="panel status-panel error">{errorMsg}</div>}
 
           {summaryData && mapped && !isLoading && (
             <section className="panel result">
-              <FortuneSummary
-                data={summaryData}
-                eventIndex={eventIndex}
-                onPrevEvent={prevEvent}
-                onNextEvent={nextEvent}
-                texts={t.summary}
-              />
+              <div className="daily-fortune-header">
+                <div>
+                  <h3>토정 비결</h3>
+                </div>
+              </div>
 
-              <FortuneDetail
-                data={mapped.detail}
-                includeModern={activeQuery?.values.includeModern ?? formValues.includeModern}
-                texts={t.detail}
-                footerSlot={
-                  <div className="result-footer-bar">
-                    <div className="result-actions">
-                      <button
-                        type="button"
-                        className="share-btn"
-                        onClick={handleShareResult}
-                      >
-                        결과 공유
-                      </button>
-                      {shareStatus && <span className="share-status">{shareStatus}</span>}
+              <div className="daily-fortune-body">
+                <FortuneSummary
+                  data={summaryData}
+                  eventIndex={eventIndex}
+                  onPrevEvent={prevEvent}
+                  onNextEvent={nextEvent}
+                  texts={t.summary}
+                />
+
+                <FortuneDetail
+                  data={mapped.detail}
+                  includeModern={activeQuery?.values.includeModern ?? formValues.includeModern}
+                  texts={t.detail}
+                  footerSlot={
+                    <div className="result-footer-bar">
+                      <div className="result-actions">
+                        <button
+                          type="button"
+                          className="share-btn"
+                          onClick={handleShareResult}
+                        >
+                          결과 공유
+                        </button>
+                        {shareStatus && <span className="share-status">{shareStatus}</span>}
+                      </div>
+
+                      {/* 추후 다른 운세·시즌 메뉴나 부가 기능을 얹을 확장 슬롯 */}
+                      <div className="extension-slot" data-slot="post-result" />
                     </div>
-
-                    {/* 추후 다른 운세·시즌 메뉴나 부가 기능을 얹을 확장 슬롯 */}
-                    <div className="extension-slot" data-slot="post-result" />
-                  </div>
-                }
-              />
+                  }
+                />
+              </div>
             </section>
           )}
         </div>

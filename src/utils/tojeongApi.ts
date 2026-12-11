@@ -3,7 +3,13 @@ import { FortuneFormValues } from '../components/FortuneForm';
 import { FortuneSummaryData, ZodiacDisplay } from '../components/FortuneSummary';
 import { FortuneDetailData, MonthlyFortuneItem } from '../components/FortuneDetail';
 
-export const API_BASE_URL = import.meta.env.DEV ? '' : 'https://mcp-tojeong-backend.fly.dev';
+// 개발 모드에서 로컬 백앤드 참조하기 위한 설정 /.localapi 에서 값 넣어둠
+
+const envApiBase = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+
+export const API_BASE_URL =
+  envApiBase ||
+  (import.meta.env.DEV ? '' : 'https://mcp-tojeong-backend.fly.dev');
 
 export const ZODIAC_ORDER = [
   'rat',

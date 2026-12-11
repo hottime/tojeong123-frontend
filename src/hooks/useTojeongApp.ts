@@ -9,6 +9,11 @@ import {
   requestTojeongFortune,
 } from '../utils/tojeongApi';
 import {
+  getTodayKstYmd,
+  requestDailyFortune,
+  type DailyFortuneResult,
+} from '../utils/dailyFortuneApi';
+import {
   fetchBirthdayWeather,
   resolveBirthdayEvents,
   type BirthdayCardItem,
@@ -119,35 +124,72 @@ export function useTojeongApp() {
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [eventIndex, setEventIndex] = useState<number>(0);
 
+  const [dailyFortune, setDailyFortune] = useState<DailyFortuneResult | null>(null);
+  const [dailyLoading, setDailyLoading] = useState<boolean>(false);
+  const [dailyError, setDailyError] = useState<string>('');
+
   const [history, setHistory] = useState<SkyHistoryItem[]>(() => loadHistory());
   const [shareStatus, setShareStatus] = useState<string>('');
 
   const [weatherInfo, setWeatherInfo] = useState<BirthdayCardItem>({ main: '-', sub: '' });
   const [events, setEvents] = useState<BirthdayCardItem[]>([]);
 
-  const runLookup = useCallback(async (values: FortuneFormValues, targetLang: LangCode) => {
-    const normalizedValues: FortuneFormValues = {
-      ...values,
-      isLeapMonth: values.calendar === 'solar' ? false : values.isLeapMonth,
-    };
+  const fetchDailyForValues = useCallback(
+    async (values: FortuneFormValues, targetLang: LangCode) => {
+      setDailyLoading(true);
+      setDailyError('');
+      try {
+        const today = getTodayKstYmd();
+        const res = await requestDailyFortune({
+          birthDate: values.birthDate,
+          calendar: values.calendar,
+          isLeapMonth: values.calendar === 'solar' ? false : values.isLeapMonth,
+          date: today,
+          lang: targetLang,
+        });
+        setDailyFortune(res);
+      } catch (err: any) {
+        setDailyError(err?.message || '오늘의 운세 조회 중 오류가 발생했습니다.');
+      } finally {
+        setDailyLoading(false);
+      }
+    },
+    []
+  );
 
-    setFormValues(normalizedValues);
-    savePrefs(normalizedValues);
-    setIsLoading(true);
-    setErrorMsg('');
-    setShareStatus('');
-    setEventIndex(0);
+  const runLookup = useCallback(
+    async (values: FortuneFormValues, targetLang: LangCode) => {
+      const normalizedValues: FortuneFormValues = {
+        ...values,
+        isLeapMonth: values.calendar === 'solar' ? false : values.isLeapMonth,
+      };
 
-    try {
-      const data = await requestTojeongFortune(normalizedValues, targetLang);
-      setLastApiData(data);
-      setActiveQuery({ values: normalizedValues, lang: targetLang });
-    } catch (err: any) {
-      setErrorMsg(err?.message || '조회 중 오류가 발생했습니다.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      setFormValues(normalizedValues);
+      savePrefs(normalizedValues);
+      setIsLoading(true);
+      setErrorMsg('');
+      setShareStatus('');
+      setEventIndex(0);
+
+      try {
+        const data = await requestTojeongFortune(normalizedValues, targetLang);
+        setLastApiData(data);
+        setActiveQuery({ values: normalizedValues, lang: targetLang });
+        void fetchDailyForValues(normalizedValues, targetLang);
+      } catch (err: any) {
+        setErrorMsg(err?.message || '조회 중 오류가 발생했습니다.');
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [fetchDailyForValues]
+  );
+
+  const refreshDailyFortune = useCallback(() => {
+    const targetValues = activeQuery?.values || formValues;
+    const targetLang = activeQuery?.lang || lang;
+    void fetchDailyForValues(targetValues, targetLang);
+  }, [activeQuery, formValues, lang, fetchDailyForValues]);
 
   useEffect(() => {
     const fromQuery = parseQueryParams();
@@ -314,9 +356,13 @@ export function useTojeongApp() {
     isLoading,
     errorMsg,
     eventIndex,
+    dailyFortune,
+    dailyLoading,
+    dailyError,
     history,
     shareStatus,
     handleSubmitForm,
+    refreshDailyFortune,
     handleReplayHistory,
     handleClearHistory,
     handleShareResult,
