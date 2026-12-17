@@ -1171,9 +1171,13 @@ export const DailyFortuneSection: React.FC<DailyFortuneSectionProps> = ({
     [luckyColorTheme]
   );
 
+  if (isLoading || safeErrorMsg || !data || !review || !composite) {
+    return null;
+  }
+
   return (
     <section className="panel daily-fortune-panel" style={panelStyle}>
-      {data && singleDigitLuckyNumber !== null && (
+      {singleDigitLuckyNumber !== null && (
         <span className="daily-lucky-bg-number" aria-hidden="true">
           {singleDigitLuckyNumber}
         </span>
@@ -1182,7 +1186,7 @@ export const DailyFortuneSection: React.FC<DailyFortuneSectionProps> = ({
       <div className="daily-fortune-header">
         <div>
           <h3>{s.sectionTitle}</h3>
-          {data?.date && (
+          {data.date && (
             <p className="daily-fortune-date">
               {s.baseDate}: {data.date}
               {data.ganji?.todayGanji ? ` · ${s.todayGanji} ${data.ganji.todayGanji}` : ''}
@@ -1192,72 +1196,65 @@ export const DailyFortuneSection: React.FC<DailyFortuneSectionProps> = ({
         </div>
       </div>
 
-      {isLoading && !data && (
-        <div className="status-panel">{s.loading}</div>
-      )}
-      {safeErrorMsg && <div className="status-panel error">{safeErrorMsg}</div>}
-
-      {data && review && composite && (
-        <div className="daily-fortune-body">
-          <div className="daily-fortune-review">
-            <div className="daily-fortune-review-top">
-              <span className="daily-review-grade">
-                {s.reviewPrefix} · {review.grade}
-              </span>
-              <span className="daily-review-score">
-                {review.score}
-                {s.scoreUnit}
-              </span>
-            </div>
-            <p className="daily-fortune-review-text">{review.comment}</p>
-            <p className="daily-weight-caption">
-              {s.weightCaption(
-                composite.parts.sipsinUnseong.raw,
-                composite.parts.monthlyTojeong.raw,
-                composite.parts.weather.raw,
-                composite.parts.usMarket.raw
-              )}
-            </p>
+      <div className="daily-fortune-body">
+        <div className="daily-fortune-review">
+          <div className="daily-fortune-review-top">
+            <span className="daily-review-grade">
+              {s.reviewPrefix} · {review.grade}
+            </span>
+            <span className="daily-review-score">
+              {review.score}
+              {s.scoreUnit}
+            </span>
           </div>
-
-          <div className="daily-fortune-badges">
-            {(data.factors?.sipsin?.code || data.factors?.sipsin?.label) && (
-              <span className="daily-badge">
-                {s.sipsinBadge}: {sipsinText}
-              </span>
+          <p className="daily-fortune-review-text">{review.comment}</p>
+          <p className="daily-weight-caption">
+            {s.weightCaption(
+              composite.parts.sipsinUnseong.raw,
+              composite.parts.monthlyTojeong.raw,
+              composite.parts.weather.raw,
+              composite.parts.usMarket.raw
             )}
-            {(data.factors?.unseong?.code || data.factors?.unseong?.label) && (
-              <span className="daily-badge">
-                {s.unseongBadge}: {unseongText}
-              </span>
-            )}
-            {data.luckyColorKey && (
-              <span className="daily-badge">
-                {s.luckyColorBadge}: {luckyColorTheme.displayName}
-              </span>
-            )}
-            {singleDigitLuckyNumber !== null && (
-              <span className="daily-badge">
-                {s.luckyNumberBadge}: <strong>{singleDigitLuckyNumber}</strong>
-              </span>
-            )}
-          </div>
-
-          <div className="daily-fortune-grid">
-            {cards.map((card) => (
-              <div
-                key={card.key}
-                className={`daily-fortune-item-card${card.primary ? ' is-primary' : ''}`}
-              >
-                <div className="daily-fortune-item-title">{toSafeText(card.title)}</div>
-                <p className="daily-fortune-item-text" style={{ whiteSpace: 'pre-line' }}>
-                  {toSafeText(card.text)}
-                </p>
-              </div>
-            ))}
-          </div>
+          </p>
         </div>
-      )}
+
+        <div className="daily-fortune-badges">
+          {(data.factors?.sipsin?.code || data.factors?.sipsin?.label) && (
+            <span className="daily-badge">
+              {s.sipsinBadge}: {sipsinText}
+            </span>
+          )}
+          {(data.factors?.unseong?.code || data.factors?.unseong?.label) && (
+            <span className="daily-badge">
+              {s.unseongBadge}: {unseongText}
+            </span>
+          )}
+          {data.luckyColorKey && (
+            <span className="daily-badge">
+              {s.luckyColorBadge}: {luckyColorTheme.displayName}
+            </span>
+          )}
+          {singleDigitLuckyNumber !== null && (
+            <span className="daily-badge">
+              {s.luckyNumberBadge}: <strong>{singleDigitLuckyNumber}</strong>
+            </span>
+          )}
+        </div>
+
+        <div className="daily-fortune-grid">
+          {cards.map((card) => (
+            <div
+              key={card.key}
+              className={`daily-fortune-item-card${card.primary ? ' is-primary' : ''}`}
+            >
+              <div className="daily-fortune-item-title">{toSafeText(card.title)}</div>
+              <p className="daily-fortune-item-text" style={{ whiteSpace: 'pre-line' }}>
+                {toSafeText(card.text)}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
     </section>
   );
 };
