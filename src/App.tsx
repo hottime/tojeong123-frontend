@@ -28,6 +28,14 @@ const LOADING_LABELS: Record<LangCode, string> = {
   es: 'Consultando...',
 };
 
+const WAKING_LABELS: Record<LangCode, string> = {
+  ko: '절전 상태의 서버를 깨우는 중입니다. 잠시만 기다려 주세요...',
+  en: 'Waking up the server. Please wait a moment...',
+  zh: '正在唤醒服务器，请稍候...',
+  ja: 'サーバーを起動中です。しばらくお待ちください...',
+  es: 'Reactivando el servidor. Espera un momento...',
+};
+
 const SECTION_TITLES: Record<LangCode, string> = {
   ko: '토정 비결',
   en: 'Tojeong Bigyeol',
@@ -53,6 +61,7 @@ const App: React.FC = () => {
     mapped,
     summaryData,
     isLoading,
+    isWaking,
     errorMsg,
     eventIndex,
     dailyFortune,
@@ -66,13 +75,16 @@ const App: React.FC = () => {
     handleShareResult,
     prevEvent,
     nextEvent,
-  } = useTojeongApp();
+  } = useTojeongApp() as ReturnType<typeof useTojeongApp> & {
+    isWaking?: boolean;
+  };
 
   const activeLang = (UI_TEXTS[lang] ? lang : 'ko') as LangCode;
   const t = UI_TEXTS[activeLang] || UI_TEXTS.ko;
 
   const pageTitle = PAGE_TITLES[activeLang] || PAGE_TITLES.ko;
   const loadingText = t?.form?.loadingText || LOADING_LABELS[activeLang] || LOADING_LABELS.ko;
+  const wakingText = WAKING_LABELS[activeLang] || WAKING_LABELS.ko;
   const sectionTitle = SECTION_TITLES[activeLang] || SECTION_TITLES.ko;
   const shareButtonText = SHARE_LABELS[activeLang] || SHARE_LABELS.ko;
   const includeModernFlag = Boolean(
@@ -107,16 +119,25 @@ const App: React.FC = () => {
 
           <DailyFortuneSection
             lang={activeLang}
-            data={dailyFortune}
+            data={dailyError || errorMsg ? null : dailyFortune}
             isLoading={dailyLoading}
             errorMsg={dailyError}
-            monthlyFortunes={mapped?.detail?.months}
+            monthlyFortunes={dailyError || errorMsg ? undefined : mapped?.detail?.months}
           />
 
-          {isLoading && <div className="panel status-panel">{loadingText}</div>}
-          {errorMsg && <div className="panel status-panel error">{errorMsg}</div>}
+          {isLoading && (
+            <div className="panel status-panel" role="status" aria-live="polite">
+              <div>{isWaking ? wakingText : loadingText}</div>
+            </div>
+          )}
 
-          {summaryData && mapped && !isLoading && (
+          {errorMsg && !isLoading && (
+            <div className="panel status-panel error" role="alert">
+              <div>{errorMsg}</div>
+            </div>
+          )}
+
+          {summaryData && mapped && !isLoading && !errorMsg && (
             <section className="panel result">
               <div className="daily-fortune-header">
                 <div>

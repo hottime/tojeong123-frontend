@@ -1,7 +1,7 @@
-import { FortuneFormValues } from '../components/FortuneForm';
-import { FortuneSummaryData } from '../components/FortuneSummary';
-import { FortuneDetailData } from '../components/FortuneDetail';
-import { LangCode } from '../components/TojeongHeader';
+import type { FortuneDetailData } from '../components/FortuneDetail';
+import type { FortuneFormValues } from '../components/FortuneForm';
+import type { FortuneSummaryData } from '../components/FortuneSummary';
+import type { LangCode } from '../components/TojeongHeader';
 
 export interface TojeongResultPayload {
   summary: FortuneSummaryData;

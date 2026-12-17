@@ -28,6 +28,7 @@
 *.pem
 *.key
 *.ppk
+vite.*
 
 # misc & caches
 .DS_Store

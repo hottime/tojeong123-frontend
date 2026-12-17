@@ -39,6 +39,17 @@ export const DEFAULT_FORM_VALUES: FortuneFormValues = {
 
 const VALID_LANGS: LangCode[] = ['ko', 'en', 'zh', 'ja', 'es'];
 
+const WAKING_NOTICE_DELAY_MS = 2000;
+const RETRY_DELAYS_MS = [1500, 3000];
+const MAX_TRANSIENT_RETRIES = 2;
+const TRANSIENT_HTTP_STATUSES = new Set([502, 503, 504]);
+const TRANSIENT_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+]);
+
 export interface LookupOptions {
   lang?: LangCode;
   signal?: AbortSignal;
@@ -52,14 +63,17 @@ export interface UseTojeongAppReturn {
   mapped: ReturnType<typeof mapFortuneResponse> | null;
   summaryData: FortuneSummaryData | null;
   isLoading: boolean;
+  isWaking: boolean;
   errorMsg: string;
   eventIndex: number;
   dailyFortune: DailyFortuneResult | null;
   dailyLoading: boolean;
+  isDailyWaking: boolean;
   dailyError: string;
   history: SkyHistoryItem[];
   shareStatus: string;
   handleSubmitForm: (values: FortuneFormValues, options?: LookupOptions) => void;
+  retryLastLookup: () => void;
   refreshDailyFortune: (options?: LookupOptions) => void;
   handleReplayHistory: (item: SkyHistoryItem) => void;
   handleClearHistory: () => void;
@@ -118,6 +132,148 @@ function extractErrorMessage(err: unknown, fallback: string): string {
   }
 
   return fallback;
+}
+
+function formatUserFacingError(err: unknown, fallback: string): string {
+  const raw = extractErrorMessage(err, fallback);
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('upstream_unavailable') ||
+    lower.includes('upstream_timeout')
+  ) {
+    return '서버가 깨어나는 중이거나 연결이 일시적으로 지연되고 있습니다. 잠시 후 다시 시도해 주세요.';
+  }
+  return raw;
+}
+
+function isTransientError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const record = err as {
+    name?: string;
+    message?: string;
+    status?: number;
+    code?: string;
+    data?: { status?: number };
+  };
+
+  if (record.name === 'AbortError') return false;
+  if (record.name === 'TypeError') return true;
+
+  const msg = String(record.message || '').toLowerCase();
+  if (
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('network request failed') ||
+    msg.includes('load failed') ||
+    msg.includes('http_502') ||
+    msg.includes('http_503') ||
+    msg.includes('http_504')
+  ) {
+    return true;
+  }
+
+  const status = Number(record.status ?? record.data?.status ?? 0);
+  if (TRANSIENT_HTTP_STATUSES.has(status)) return true;
+
+  const code = String(record.code || '').toUpperCase();
+  return TRANSIENT_ERROR_CODES.has(code);
+}
+
+function throwIfTransientPayload(res: any): void {
+  if (!res || typeof res !== 'object') return;
+  const status = Number(res.status ?? res.data?.status ?? 0);
+  const code = String(res.code ?? res.error?.code ?? '').toUpperCase();
+  if (
+    res.ok === false &&
+    (TRANSIENT_HTTP_STATUSES.has(status) || TRANSIENT_ERROR_CODES.has(code))
+  ) {
+    const err = new Error(extractErrorMessage(res, `HTTP_${status || 502}`));
+    (err as any).status = status || 502;
+    (err as any).code = code || undefined;
+    throw err;
+  }
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      cleanup();
+      resolve();
+    }, ms);
+
+    const onAbort = () => {
+      cleanup();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    };
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function runWithWakeupRetry<T>(
+  task: (attempt: number) => Promise<T>,
+  options: {
+    signal?: AbortSignal;
+    onWakingChange: (waking: boolean) => void;
+    maxRetries?: number;
+    retryDelaysMs?: number[];
+  }
+): Promise<T> {
+  const {
+    signal,
+    onWakingChange,
+    maxRetries = MAX_TRANSIENT_RETRIES,
+    retryDelaysMs = RETRY_DELAYS_MS,
+  } = options;
+
+  onWakingChange(false);
+  const wakingTimer = window.setTimeout(() => {
+    if (!signal?.aborted) {
+      onWakingChange(true);
+    }
+  }, WAKING_NOTICE_DELAY_MS);
+
+  try {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      try {
+        return await task(attempt);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError' || signal?.aborted) {
+          throw err;
+        }
+        lastErr = err;
+        const canRetry = attempt < maxRetries && isTransientError(err);
+        if (!canRetry) {
+          throw err;
+        }
+        onWakingChange(true);
+        await sleepWithAbort(retryDelaysMs[attempt] ?? 2000, signal);
+      }
+    }
+
+    throw lastErr;
+  } finally {
+    window.clearTimeout(wakingTimer);
+    onWakingChange(false);
+  }
 }
 
 function parseQueryParams(): {
@@ -221,11 +377,13 @@ export function useTojeongApp(): UseTojeongAppReturn {
   const [activeQuery, setActiveQuery] = useState<ActiveLookupQuery | null>(null);
   const [lastApiData, setLastApiData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isWaking, setIsWaking] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [eventIndex, setEventIndex] = useState<number>(0);
 
   const [dailyFortune, setDailyFortune] = useState<DailyFortuneResult | null>(null);
   const [dailyLoading, setDailyLoading] = useState<boolean>(false);
+  const [isDailyWaking, setIsDailyWaking] = useState<boolean>(false);
   const [dailyError, setDailyError] = useState<string>('');
 
   const [history, setHistory] = useState<SkyHistoryItem[]>(() => loadHistory());
@@ -234,7 +392,6 @@ export function useTojeongApp(): UseTojeongAppReturn {
   const [fetchedWeatherInfo, setFetchedWeatherInfo] = useState<BirthdayCardItem | null>(null);
   const [fetchedEvents, setFetchedEvents] = useState<BirthdayCardItem[] | null>(null);
 
-  // 진행 중 요청 취소 및 최신 요청 순서 보장용 Ref
   const mainAbortRef = useRef<AbortController | null>(null);
   const dailyAbortRef = useRef<AbortController | null>(null);
   const mainSeqRef = useRef<number>(0);
@@ -260,26 +417,42 @@ export function useTojeongApp(): UseTojeongAppReturn {
 
       const seq = ++dailySeqRef.current;
       setDailyLoading(true);
+      setIsDailyWaking(false);
       setDailyError('');
+      setDailyFortune(null);
 
       try {
         const today = getTodayKstYmd();
-        const res = await (requestDailyFortune as any)({
-          birthDate: values.birthDate,
-          calendar: values.calendar,
-          isLeapMonth: values.calendar === 'solar' ? false : values.isLeapMonth,
-          date: today,
-          lang: targetLang,
-          signal,
-        });
+        const res = await runWithWakeupRetry(
+          async () => {
+            const rawRes = await (requestDailyFortune as any)({
+              birthDate: values.birthDate,
+              calendar: values.calendar,
+              isLeapMonth: values.calendar === 'solar' ? false : values.isLeapMonth,
+              date: today,
+              lang: targetLang,
+              signal,
+            });
+            throwIfTransientPayload(rawRes);
+            return rawRes;
+          },
+          {
+            signal,
+            onWakingChange: (waking) => {
+              if (seq === dailySeqRef.current) {
+                setIsDailyWaking(waking);
+              }
+            },
+          }
+        );
 
         if (signal.aborted || seq !== dailySeqRef.current) return;
 
         if (res && typeof res === 'object' && res.ok === false) {
-          setDailyError(
-            extractErrorMessage(res, '오늘의 운세 조회 중 오류가 발생했습니다.')
-          );
           setDailyFortune(null);
+          setDailyError(
+            formatUserFacingError(res, '오늘의 운세 조회 중 오류가 발생했습니다.')
+          );
           return;
         }
 
@@ -289,13 +462,15 @@ export function useTojeongApp(): UseTojeongAppReturn {
       } catch (err: unknown) {
         if ((err as { name?: string })?.name === 'AbortError' || signal.aborted) return;
         if (seq === dailySeqRef.current) {
+          setDailyFortune(null);
           setDailyError(
-            extractErrorMessage(err, '오늘의 운세 조회 중 오류가 발생했습니다.')
+            formatUserFacingError(err, '오늘의 운세 조회 중 오류가 발생했습니다.')
           );
         }
       } finally {
         if (seq === dailySeqRef.current) {
           setDailyLoading(false);
+          setIsDailyWaking(false);
         }
       }
     },
@@ -327,17 +502,36 @@ export function useTojeongApp(): UseTojeongAppReturn {
       setFormValues(normalizedValues);
       savePrefs(normalizedValues);
       setIsLoading(true);
+      setIsWaking(false);
       setErrorMsg('');
       setShareStatus('');
       setEventIndex(0);
+      setLastApiData(null);
+      setActiveQuery(null);
+      setDailyFortune(null);
+      setDailyError('');
       setFetchedWeatherInfo(null);
       setFetchedEvents(null);
 
       try {
-        const data = await (requestTojeongFortune as any)(
-          normalizedValues,
-          targetLang,
-          signal
+        const data = await runWithWakeupRetry(
+          async () => {
+            const rawData = await (requestTojeongFortune as any)(
+              normalizedValues,
+              targetLang,
+              signal
+            );
+            throwIfTransientPayload(rawData);
+            return rawData;
+          },
+          {
+            signal,
+            onWakingChange: (waking) => {
+              if (seq === mainSeqRef.current) {
+                setIsWaking(waking);
+              }
+            },
+          }
         );
 
         if (signal.aborted || seq !== mainSeqRef.current) return;
@@ -396,16 +590,26 @@ export function useTojeongApp(): UseTojeongAppReturn {
       } catch (err: unknown) {
         if ((err as { name?: string })?.name === 'AbortError' || signal.aborted) return;
         if (seq === mainSeqRef.current) {
-          setErrorMsg(extractErrorMessage(err, '조회 중 오류가 발생했습니다.'));
+          setLastApiData(null);
+          setActiveQuery(null);
+          setDailyFortune(null);
+          setErrorMsg(formatUserFacingError(err, '조회 중 오류가 발생했습니다.'));
         }
       } finally {
         if (seq === mainSeqRef.current) {
           setIsLoading(false);
+          setIsWaking(false);
         }
       }
     },
     [fetchDailyForValues]
   );
+
+  const retryLastLookup = useCallback(() => {
+    const targetValues = activeQueryRef.current?.values || formValues;
+    const targetLang = activeQueryRef.current?.lang || lang;
+    void runLookup(targetValues, targetLang);
+  }, [formValues, lang, runLookup]);
 
   const refreshDailyFortune = useCallback(
     (options?: LookupOptions) => {
@@ -416,7 +620,6 @@ export function useTojeongApp(): UseTojeongAppReturn {
     [formValues, lang, fetchDailyForValues]
   );
 
-  // 초기 URL 쿼리 파라미터 자동 실행 반영 (외부 URL 파라미터 동기화용 비동기 스케줄링)
   useEffect(() => {
     if (didAutoRunRef.current) return;
     didAutoRunRef.current = true;
@@ -435,7 +638,6 @@ export function useTojeongApp(): UseTojeongAppReturn {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 언어 변경 시 자동 API 재조회 비활성화 (UI 언어 상태만 변경)
   useEffect(() => {
     prevLangRef.current = lang;
   }, [lang]);
@@ -528,14 +730,17 @@ export function useTojeongApp(): UseTojeongAppReturn {
     mapped,
     summaryData,
     isLoading,
+    isWaking,
     errorMsg,
     eventIndex,
     dailyFortune,
     dailyLoading,
+    isDailyWaking,
     dailyError,
     history,
     shareStatus,
     handleSubmitForm,
+    retryLastLookup,
     refreshDailyFortune,
     handleReplayHistory,
     handleClearHistory,

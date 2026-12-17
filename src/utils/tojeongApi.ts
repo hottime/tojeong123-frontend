@@ -1,15 +1,12 @@
-import { LangCode } from '../components/TojeongHeader';
-import { FortuneFormValues } from '../components/FortuneForm';
-import { FortuneSummaryData, ZodiacDisplay } from '../components/FortuneSummary';
-import { FortuneDetailData, MonthlyFortuneItem } from '../components/FortuneDetail';
+import type { FortuneDetailData, MonthlyFortuneItem } from '../components/FortuneDetail';
+import type { FortuneFormValues } from '../components/FortuneForm';
+import type { FortuneSummaryData, ZodiacDisplay } from '../components/FortuneSummary';
+import type { LangCode } from '../components/TojeongHeader';
 
-// 개발 모드에서 로컬 백엔드 참조하기 위한 설정 /.localapi 에서 값 넣어둠
-
-const envApiBase = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
-
-export const API_BASE_URL =
-  envApiBase ||
-  (import.meta.env.DEV ? '' : 'https://mcp-tojeong-backend.fly.dev');
+// 빌드 타임에 주입된 VITE_API_BASE_URL을 사용하며, 미지정 시 동일 출처('') 기준으로 호출
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '')
+  .trim()
+  .replace(/\/+$/, '');
 
 const SUPPORTED_LANGS: LangCode[] = ['ko', 'en', 'zh', 'ja', 'es'];
 
