@@ -20,7 +20,6 @@ interface DailyFortuneSectionProps {
   errorMsg: string;
   monthlyFortunes?: MonthlyFortuneItem[];
   weatherInput?: WeatherScoreInput;
-  usMarketChangePct?: number;
 }
 
 interface FortuneCardItem {
@@ -42,8 +41,7 @@ interface SectionStrings {
   weightCaption: (
     sipsinRaw: number,
     monthRaw: number,
-    weatherRaw: number,
-    usRaw: number
+    weatherRaw: number
   ) => string;
   sipsinBadge: string;
   unseongBadge: string;
@@ -84,8 +82,8 @@ const I18N: Record<LangCode, SectionStrings> = {
     reviewPrefix: '오늘의 평',
     scoreUnit: '점',
     scoreBasis: '점 기준',
-    weightCaption: (sipsinRaw, monthRaw, weatherRaw, usRaw) =>
-      `명리 80%(${sipsinRaw}점) · 토정월운 10%(${monthRaw}점) · 날씨 6%(${weatherRaw}점) · 미증시 4%(${usRaw}점)`,
+    weightCaption: (sipsinRaw, monthRaw, weatherRaw) =>
+      `명리 80%(${sipsinRaw}점) · 토정월운 14%(${monthRaw}점) · 날씨 6%(${weatherRaw}점)`,
     sipsinBadge: '십신',
     unseongBadge: '12운성',
     luckyColorBadge: '행운 색',
@@ -119,8 +117,8 @@ const I18N: Record<LangCode, SectionStrings> = {
     reviewPrefix: 'Daily Rating',
     scoreUnit: ' pts',
     scoreBasis: ' pts basis',
-    weightCaption: (sipsinRaw, monthRaw, weatherRaw, usRaw) =>
-      `Bazi/Saju 80% (${sipsinRaw}) · Monthly Tojeong 10% (${monthRaw}) · Weather 6% (${weatherRaw}) · US Market 4% (${usRaw})`,
+    weightCaption: (sipsinRaw, monthRaw, weatherRaw) =>
+      `Bazi/Saju 80% (${sipsinRaw}) · Monthly Tojeong 14% (${monthRaw}) · Weather 6% (${weatherRaw})`,
     sipsinBadge: 'Ten God',
     unseongBadge: '12 Stage',
     luckyColorBadge: 'Lucky Color',
@@ -154,8 +152,8 @@ const I18N: Record<LangCode, SectionStrings> = {
     reviewPrefix: '今日综合评定',
     scoreUnit: '分',
     scoreBasis: '分基准',
-    weightCaption: (sipsinRaw, monthRaw, weatherRaw, usRaw) =>
-      `命理 80%(${sipsinRaw}分) · 土亭月运 10%(${monthRaw}分) · 天气 6%(${weatherRaw}分) · 美股 4%(${usRaw}分)`,
+    weightCaption: (sipsinRaw, monthRaw, weatherRaw) =>
+      `命理 80%(${sipsinRaw}分) · 土亭月运 14%(${monthRaw}分) · 天气 6%(${weatherRaw}分)`,
     sipsinBadge: '十神',
     unseongBadge: '十二运星',
     luckyColorBadge: '幸运颜色',
@@ -189,8 +187,8 @@ const I18N: Record<LangCode, SectionStrings> = {
     reviewPrefix: '今日の評価',
     scoreUnit: '点',
     scoreBasis: '点基準',
-    weightCaption: (sipsinRaw, monthRaw, weatherRaw, usRaw) =>
-      `命理 80%(${sipsinRaw}点) · 土亭月運 10%(${monthRaw}点) · 天気 6%(${weatherRaw}点) · 米国株 4%(${usRaw}点)`,
+    weightCaption: (sipsinRaw, monthRaw, weatherRaw) =>
+      `命理 80%(${sipsinRaw}点) · 土亭月運 14%(${monthRaw}点) · 天気 6%(${weatherRaw}点)`,
     sipsinBadge: '十神',
     unseongBadge: '十二運星',
     luckyColorBadge: 'ラッキーカラー',
@@ -224,8 +222,8 @@ const I18N: Record<LangCode, SectionStrings> = {
     reviewPrefix: 'Evaluación de Hoy',
     scoreUnit: ' pts',
     scoreBasis: ' pts base',
-    weightCaption: (sipsinRaw, monthRaw, weatherRaw, usRaw) =>
-      `Bazi/Saju 80% (${sipsinRaw}) · Tojeong Mensual 10% (${monthRaw}) · Clima 6% (${weatherRaw}) · EE. UU. 4% (${usRaw})`,
+    weightCaption: (sipsinRaw, monthRaw, weatherRaw) =>
+      `Bazi/Saju 80% (${sipsinRaw}) · Tojeong Mensual 14% (${monthRaw}) · Clima 6% (${weatherRaw})`,
     sipsinBadge: 'Diez Dioses',
     unseongBadge: '12 Etapas',
     luckyColorBadge: 'Color de Suerte',
@@ -1080,7 +1078,6 @@ export const DailyFortuneSection: React.FC<DailyFortuneSectionProps> = ({
   errorMsg,
   monthlyFortunes,
   weatherInput,
-  usMarketChangePct,
 }) => {
   const activeLang = normalizeLangCode(lang);
   const s = I18N[activeLang] || I18N.ko;
@@ -1095,9 +1092,8 @@ export const DailyFortuneSection: React.FC<DailyFortuneSectionProps> = ({
       targetMonth,
       monthlyFortunes,
       weather: weatherInput,
-      usMarketChangePct,
     });
-  }, [data, targetMonth, monthlyFortunes, weatherInput, usMarketChangePct]);
+  }, [data, targetMonth, monthlyFortunes, weatherInput]);
 
   const sipsinText = useMemo(
     () => resolveSipsinText(data?.factors?.sipsin?.code, data?.factors?.sipsin?.label, activeLang),
@@ -1212,8 +1208,7 @@ export const DailyFortuneSection: React.FC<DailyFortuneSectionProps> = ({
             {s.weightCaption(
               composite.parts.sipsinUnseong.raw,
               composite.parts.monthlyTojeong.raw,
-              composite.parts.weather.raw,
-              composite.parts.usMarket.raw
+              composite.parts.weather.raw
             )}
           </p>
         </div>

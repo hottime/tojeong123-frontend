@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { fetchTodayWeatherScoreInput } from '../api/weatherApi';
 import type { FortuneFormValues } from '../components/FortuneForm';
 import type { FortuneSummaryData } from '../components/FortuneSummary';
 import {
@@ -16,6 +17,7 @@ import {
   resolveBirthdayEvents,
   type BirthdayCardItem,
 } from '../utils/birthdayService';
+import type { WeatherScoreInput } from '../utils/compositeDailyScore';
 import {
   getTodayKstYmd,
   requestDailyFortune,
@@ -70,6 +72,8 @@ export interface UseTojeongAppReturn {
   dailyLoading: boolean;
   isDailyWaking: boolean;
   dailyError: string;
+  todayWeatherInput: WeatherScoreInput | undefined;
+  todayWeatherLoading: boolean;
   history: SkyHistoryItem[];
   shareStatus: string;
   handleSubmitForm: (values: FortuneFormValues, options?: LookupOptions) => void;
@@ -82,53 +86,74 @@ export interface UseTojeongAppReturn {
   nextEvent: () => void;
 }
 
+interface ErrorLike {
+  name?: string;
+  message?: unknown;
+  error?: unknown;
+  code?: unknown;
+  status?: unknown;
+  ok?: unknown;
+  data?: {
+    status?: unknown;
+    error?: unknown;
+    message?: unknown;
+  };
+}
+
+function asErrorLike(value: unknown): ErrorLike | null {
+  if (!value || typeof value !== 'object') return null;
+  return value as ErrorLike;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (!err) return fallback;
   if (typeof err === 'string') return err.trim() || fallback;
 
-  if (typeof err === 'object') {
-    const record = err as {
-      message?: unknown;
-      error?: unknown;
-      code?: unknown;
-      data?: { error?: unknown; message?: unknown };
-    };
+  const record = asErrorLike(err);
+  if (!record) return fallback;
 
-    if (typeof record.message === 'string' && record.message.trim()) {
-      return record.message.trim();
-    }
+  if (typeof record.message === 'string' && record.message.trim()) {
+    return record.message.trim();
+  }
 
-    if (typeof record.error === 'string' && record.error.trim()) {
-      return record.error.trim();
-    }
+  if (typeof record.error === 'string' && record.error.trim()) {
+    return record.error.trim();
+  }
 
-    if (record.error && typeof record.error === 'object') {
-      const nested = record.error as { message?: unknown; code?: unknown };
-      if (typeof nested.message === 'string' && nested.message.trim()) {
-        return nested.message.trim();
-      }
-      if (typeof nested.code === 'string' && nested.code.trim()) {
-        return nested.code.trim();
-      }
+  const nestedErr = asErrorLike(record.error);
+  if (nestedErr) {
+    if (typeof nestedErr.message === 'string' && nestedErr.message.trim()) {
+      return nestedErr.message.trim();
     }
+    if (typeof nestedErr.code === 'string' && nestedErr.code.trim()) {
+      return nestedErr.code.trim();
+    }
+  }
 
-    if (record.data?.error && typeof record.data.error === 'object') {
-      const nestedDataErr = record.data.error as { message?: unknown; code?: unknown };
-      if (typeof nestedDataErr.message === 'string' && nestedDataErr.message.trim()) {
-        return nestedDataErr.message.trim();
-      }
-      if (typeof nestedDataErr.code === 'string' && nestedDataErr.code.trim()) {
-        return nestedDataErr.code.trim();
-      }
+  const dataRecord = asErrorLike(record.data);
+  const nestedDataErr = asErrorLike(dataRecord?.error);
+  if (nestedDataErr) {
+    if (typeof nestedDataErr.message === 'string' && nestedDataErr.message.trim()) {
+      return nestedDataErr.message.trim();
     }
+    if (typeof nestedDataErr.code === 'string' && nestedDataErr.code.trim()) {
+      return nestedDataErr.code.trim();
+    }
+  }
 
-    if (typeof record.data?.message === 'string' && record.data.message.trim()) {
-      return record.data.message.trim();
-    }
+  if (typeof dataRecord?.message === 'string' && dataRecord.message.trim()) {
+    return dataRecord.message.trim();
+  }
 
-    if (typeof record.code === 'string' && record.code.trim()) {
-      return record.code.trim();
-    }
+  if (typeof record.code === 'string' && record.code.trim()) {
+    return record.code.trim();
   }
 
   return fallback;
@@ -149,20 +174,18 @@ function formatUserFacingError(err: unknown, fallback: string): string {
   return raw;
 }
 
+function isAbortError(err: unknown): boolean {
+  return asErrorLike(err)?.name === 'AbortError';
+}
+
 function isTransientError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const record = err as {
-    name?: string;
-    message?: string;
-    status?: number;
-    code?: string;
-    data?: { status?: number };
-  };
+  const record = asErrorLike(err);
+  if (!record) return false;
 
   if (record.name === 'AbortError') return false;
   if (record.name === 'TypeError') return true;
 
-  const msg = String(record.message || '').toLowerCase();
+  const msg = String(record.message ?? '').toLowerCase();
   if (
     msg.includes('failed to fetch') ||
     msg.includes('networkerror') ||
@@ -175,24 +198,33 @@ function isTransientError(err: unknown): boolean {
     return true;
   }
 
-  const status = Number(record.status ?? record.data?.status ?? 0);
+  const dataRecord = asErrorLike(record.data);
+  const status = Number(record.status ?? dataRecord?.status ?? 0);
   if (TRANSIENT_HTTP_STATUSES.has(status)) return true;
 
-  const code = String(record.code || '').toUpperCase();
+  const code = String(record.code ?? '').toUpperCase();
   return TRANSIENT_ERROR_CODES.has(code);
 }
 
-function throwIfTransientPayload(res: any): void {
-  if (!res || typeof res !== 'object') return;
-  const status = Number(res.status ?? res.data?.status ?? 0);
-  const code = String(res.code ?? res.error?.code ?? '').toUpperCase();
+function throwIfTransientPayload(res: unknown): void {
+  const record = asErrorLike(res);
+  if (!record) return;
+
+  const dataRecord = asErrorLike(record.data);
+  const nestedErr = asErrorLike(record.error);
+  const status = Number(record.status ?? dataRecord?.status ?? 0);
+  const code = String(record.code ?? nestedErr?.code ?? '').toUpperCase();
+
   if (
-    res.ok === false &&
+    record.ok === false &&
     (TRANSIENT_HTTP_STATUSES.has(status) || TRANSIENT_ERROR_CODES.has(code))
   ) {
-    const err = new Error(extractErrorMessage(res, `HTTP_${status || 502}`));
-    (err as any).status = status || 502;
-    (err as any).code = code || undefined;
+    const err = new Error(extractErrorMessage(res, `HTTP_${status || 502}`)) as Error & {
+      status?: number;
+      code?: string;
+    };
+    err.status = status || 502;
+    err.code = code || undefined;
     throw err;
   }
 }
@@ -204,20 +236,15 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
       return;
     }
 
-    const timer = window.setTimeout(() => {
-      cleanup();
-      resolve();
-    }, ms);
-
-    const onAbort = () => {
-      cleanup();
+    const onAbort = (): void => {
+      window.clearTimeout(timer);
       reject(new DOMException('Aborted', 'AbortError'));
     };
 
-    const cleanup = () => {
-      window.clearTimeout(timer);
+    const timer = window.setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
-    };
+      resolve();
+    }, ms);
 
     signal?.addEventListener('abort', onAbort, { once: true });
   });
@@ -255,8 +282,8 @@ async function runWithWakeupRetry<T>(
 
       try {
         return await task(attempt);
-      } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError' || signal?.aborted) {
+      } catch (err: unknown) {
+        if (isAbortError(err) || signal?.aborted) {
           throw err;
         }
         lastErr = err;
@@ -316,22 +343,29 @@ function parseQueryParams(): {
 
 function resolveSolarDate(
   values: FortuneFormValues,
-  rawApiData: any,
+  rawApiData: unknown,
   mappedSummary: FortuneSummaryData
 ): string {
   if (values.calendar === 'solar') return values.birthDate;
 
+  const root = asRecord(rawApiData);
+  const rawNested = asRecord(root?.raw);
+  const rawInput = asRecord(rawNested?.input);
+
   const fromApi = formatYmd(
-    rawApiData?.solar_date ||
-      rawApiData?.birth_solar ||
-      rawApiData?.raw?.solar_date ||
-      rawApiData?.raw?.birth_solar ||
-      rawApiData?.raw?.input?.solar_date ||
-      rawApiData?.raw?.input?.birth_solar
+    String(
+      root?.solar_date ??
+        root?.birth_solar ??
+        rawNested?.solar_date ??
+        rawNested?.birth_solar ??
+        rawInput?.solar_date ??
+        rawInput?.birth_solar ??
+        ''
+    )
   );
   if (fromApi) return fromApi;
 
-  const calSub = mappedSummary?.calendarInfo?.sub || '';
+  const calSub = mappedSummary.calendarInfo?.sub || '';
   const matchSolar = /Solar\s+(\d{4}-\d{2}-\d{2})/i.exec(calSub);
   if (matchSolar?.[1] && parseDateParts(matchSolar[1])) {
     return matchSolar[1];
@@ -340,18 +374,22 @@ function resolveSolarDate(
   return values.birthDate;
 }
 
-function extractBackendEvents(rawApiData: any): BirthdayCardItem[] | undefined {
+function extractBackendEvents(rawApiData: unknown): BirthdayCardItem[] | undefined {
+  const root = asRecord(rawApiData);
+  const rawNested = asRecord(root?.raw);
   const candidates = [
-    rawApiData?.historical_events,
-    rawApiData?.historicalEvents,
-    rawApiData?.raw?.historical_events,
+    root?.historical_events,
+    root?.historicalEvents,
+    rawNested?.historical_events,
   ];
-  return candidates.find((list) => Array.isArray(list) && list.length > 0);
+  return candidates.find(
+    (list): list is BirthdayCardItem[] => Array.isArray(list) && list.length > 0
+  );
 }
 
 function mergeSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal {
   const controller = new AbortController();
-  const onAbort = () => controller.abort();
+  const onAbort = (): void => controller.abort();
 
   if (a?.aborted || b?.aborted) {
     controller.abort();
@@ -375,7 +413,7 @@ export function useTojeongApp(): UseTojeongAppReturn {
   });
 
   const [activeQuery, setActiveQuery] = useState<ActiveLookupQuery | null>(null);
-  const [lastApiData, setLastApiData] = useState<any>(null);
+  const [lastApiData, setLastApiData] = useState<unknown>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isWaking, setIsWaking] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -385,6 +423,11 @@ export function useTojeongApp(): UseTojeongAppReturn {
   const [dailyLoading, setDailyLoading] = useState<boolean>(false);
   const [isDailyWaking, setIsDailyWaking] = useState<boolean>(false);
   const [dailyError, setDailyError] = useState<string>('');
+
+  const [todayWeatherInput, setTodayWeatherInput] = useState<WeatherScoreInput | undefined>(
+    undefined
+  );
+  const [todayWeatherLoading, setTodayWeatherLoading] = useState<boolean>(false);
 
   const [history, setHistory] = useState<SkyHistoryItem[]>(() => loadHistory());
   const [shareStatus, setShareStatus] = useState<string>('');
@@ -396,7 +439,6 @@ export function useTojeongApp(): UseTojeongAppReturn {
   const dailyAbortRef = useRef<AbortController | null>(null);
   const mainSeqRef = useRef<number>(0);
   const dailySeqRef = useRef<number>(0);
-  const prevLangRef = useRef<LangCode | null>(null);
   const activeQueryRef = useRef<ActiveLookupQuery | null>(null);
   const didAutoRunRef = useRef<boolean>(false);
 
@@ -409,70 +451,97 @@ export function useTojeongApp(): UseTojeongAppReturn {
       values: FortuneFormValues,
       targetLang: LangCode,
       externalSignal?: AbortSignal
-    ) => {
+    ): Promise<void> => {
       dailyAbortRef.current?.abort();
       const controller = new AbortController();
       dailyAbortRef.current = controller;
       const signal = mergeSignals(controller.signal, externalSignal);
 
       const seq = ++dailySeqRef.current;
+      const today = getTodayKstYmd();
+
       setDailyLoading(true);
       setIsDailyWaking(false);
       setDailyError('');
       setDailyFortune(null);
+      setTodayWeatherLoading(true);
+      setTodayWeatherInput(undefined);
 
-      try {
-        const today = getTodayKstYmd();
-        const res = await runWithWakeupRetry(
-          async () => {
-            const rawRes = await (requestDailyFortune as any)({
-              birthDate: values.birthDate,
-              calendar: values.calendar,
-              isLeapMonth: values.calendar === 'solar' ? false : values.isLeapMonth,
-              date: today,
-              lang: targetLang,
-              signal,
-            });
-            throwIfTransientPayload(rawRes);
-            return rawRes;
-          },
-          {
-            signal,
-            onWakingChange: (waking) => {
-              if (seq === dailySeqRef.current) {
-                setIsDailyWaking(waking);
-              }
-            },
+      const weatherPromise = fetchTodayWeatherScoreInput({ date: today, signal })
+        .then((weather) => {
+          if (signal.aborted || seq !== dailySeqRef.current) return;
+          setTodayWeatherInput(weather);
+        })
+        .catch((err: unknown) => {
+          if (isAbortError(err) || signal.aborted) return;
+          if (seq === dailySeqRef.current) {
+            setTodayWeatherInput(undefined);
           }
-        );
+        })
+        .finally(() => {
+          if (seq === dailySeqRef.current) {
+            setTodayWeatherLoading(false);
+          }
+        });
 
-        if (signal.aborted || seq !== dailySeqRef.current) return;
-
-        if (res && typeof res === 'object' && res.ok === false) {
-          setDailyFortune(null);
-          setDailyError(
-            formatUserFacingError(res, '오늘의 운세 조회 중 오류가 발생했습니다.')
+      const fortunePromise = (async (): Promise<void> => {
+        try {
+          const res: unknown = await runWithWakeupRetry(
+            async () => {
+              const rawRes: unknown = await requestDailyFortune({
+                birthDate: values.birthDate,
+                calendar: values.calendar,
+                isLeapMonth: values.calendar === 'solar' ? false : values.isLeapMonth,
+                date: today,
+                lang: targetLang,
+                signal,
+              });
+              throwIfTransientPayload(rawRes);
+              return rawRes;
+            },
+            {
+              signal,
+              onWakingChange: (waking) => {
+                if (seq === dailySeqRef.current) {
+                  setIsDailyWaking(waking);
+                }
+              },
+            }
           );
-          return;
-        }
 
-        const payload =
-          res && typeof res === 'object' && 'data' in res && res.data ? res.data : res;
-        setDailyFortune(payload);
-      } catch (err: unknown) {
-        if ((err as { name?: string })?.name === 'AbortError' || signal.aborted) return;
-        if (seq === dailySeqRef.current) {
-          setDailyFortune(null);
-          setDailyError(
-            formatUserFacingError(err, '오늘의 운세 조회 중 오류가 발생했습니다.')
-          );
+          if (signal.aborted || seq !== dailySeqRef.current) return;
+
+          const resRecord = asErrorLike(res);
+          if (resRecord && resRecord.ok === false) {
+            setDailyFortune(null);
+            setDailyError(
+              formatUserFacingError(res, '오늘의 운세 조회 중 오류가 발생했습니다.')
+            );
+            return;
+          }
+
+          const payload =
+            resRecord && 'data' in resRecord && resRecord.data
+              ? (resRecord.data as DailyFortuneResult)
+              : (res as DailyFortuneResult);
+          setDailyFortune(payload);
+        } catch (err: unknown) {
+          if (isAbortError(err) || signal.aborted) return;
+          if (seq === dailySeqRef.current) {
+            setDailyFortune(null);
+            setDailyError(
+              formatUserFacingError(err, '오늘의 운세 조회 중 오류가 발생했습니다.')
+            );
+          }
+        } finally {
+          if (seq === dailySeqRef.current) {
+            setDailyLoading(false);
+            setIsDailyWaking(false);
+          }
         }
-      } finally {
-        if (seq === dailySeqRef.current) {
-          setDailyLoading(false);
-          setIsDailyWaking(false);
-        }
-      }
+      })();
+
+      await Promise.allSettled([fortunePromise, weatherPromise]);
     },
     []
   );
@@ -487,7 +556,7 @@ export function useTojeongApp(): UseTojeongAppReturn {
       values: FortuneFormValues,
       targetLang: LangCode,
       externalSignal?: AbortSignal
-    ) => {
+    ): Promise<void> => {
       const normalizedValues: FortuneFormValues = {
         ...values,
         isLeapMonth: values.calendar === 'solar' ? false : values.isLeapMonth,
@@ -510,13 +579,14 @@ export function useTojeongApp(): UseTojeongAppReturn {
       setActiveQuery(null);
       setDailyFortune(null);
       setDailyError('');
+      setTodayWeatherInput(undefined);
       setFetchedWeatherInfo(null);
       setFetchedEvents(null);
 
       try {
-        const data = await runWithWakeupRetry(
+        const data: unknown = await runWithWakeupRetry(
           async () => {
-            const rawData = await (requestTojeongFortune as any)(
+            const rawData: unknown = await requestTojeongFortune(
               normalizedValues,
               targetLang,
               signal
@@ -563,36 +633,37 @@ export function useTojeongApp(): UseTojeongAppReturn {
         const solarDate = resolveSolarDate(normalizedValues, data, nextMapped.summary);
         const backendEvents = extractBackendEvents(data);
 
-        void Promise.allSettled([
+        const [weatherRes, eventsRes] = await Promise.allSettled([
           fetchBirthdayWeather(solarDate, targetLang),
           resolveBirthdayEvents(backendEvents, solarDate, targetLang),
-        ]).then(([weatherRes, eventsRes]) => {
-          if (signal.aborted || seq !== mainSeqRef.current) return;
+        ]);
 
-          if (
-            weatherRes.status === 'fulfilled' &&
-            weatherRes.value?.main &&
-            weatherRes.value.main !== '-'
-          ) {
-            setFetchedWeatherInfo(weatherRes.value);
-          }
+        if (signal.aborted || seq !== mainSeqRef.current) return;
 
-          if (
-            eventsRes.status === 'fulfilled' &&
-            Array.isArray(eventsRes.value) &&
-            eventsRes.value.length > 0
-          ) {
-            setFetchedEvents(eventsRes.value);
-          }
-        });
+        if (
+          weatherRes.status === 'fulfilled' &&
+          weatherRes.value?.main &&
+          weatherRes.value.main !== '-'
+        ) {
+          setFetchedWeatherInfo(weatherRes.value);
+        }
 
-        void fetchDailyForValues(normalizedValues, targetLang, signal);
+        if (
+          eventsRes.status === 'fulfilled' &&
+          Array.isArray(eventsRes.value) &&
+          eventsRes.value.length > 0
+        ) {
+          setFetchedEvents(eventsRes.value);
+        }
+
+        await fetchDailyForValues(normalizedValues, targetLang, signal);
       } catch (err: unknown) {
-        if ((err as { name?: string })?.name === 'AbortError' || signal.aborted) return;
+        if (isAbortError(err) || signal.aborted) return;
         if (seq === mainSeqRef.current) {
           setLastApiData(null);
           setActiveQuery(null);
           setDailyFortune(null);
+          setTodayWeatherInput(undefined);
           setErrorMsg(formatUserFacingError(err, '조회 중 오류가 발생했습니다.'));
         }
       } finally {
@@ -605,14 +676,14 @@ export function useTojeongApp(): UseTojeongAppReturn {
     [fetchDailyForValues]
   );
 
-  const retryLastLookup = useCallback(() => {
+  const retryLastLookup = useCallback((): void => {
     const targetValues = activeQueryRef.current?.values || formValues;
     const targetLang = activeQueryRef.current?.lang || lang;
     void runLookup(targetValues, targetLang);
   }, [formValues, lang, runLookup]);
 
   const refreshDailyFortune = useCallback(
-    (options?: LookupOptions) => {
+    (options?: LookupOptions): void => {
       const targetValues = activeQueryRef.current?.values || formValues;
       const targetLang = options?.lang ?? lang;
       void fetchDailyForValues(targetValues, targetLang, options?.signal);
@@ -635,12 +706,7 @@ export function useTojeongApp(): UseTojeongAppReturn {
     return () => {
       window.clearTimeout(timerId);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    prevLangRef.current = lang;
-  }, [lang]);
+  }, [lang, runLookup]);
 
   const summaryData: FortuneSummaryData | null = useMemo(() => {
     if (!mapped) return null;
@@ -656,7 +722,7 @@ export function useTojeongApp(): UseTojeongAppReturn {
   }, [mapped, lastApiData, fetchedWeatherInfo, fetchedEvents]);
 
   const handleSubmitForm = useCallback(
-    (values: FortuneFormValues, options?: LookupOptions) => {
+    (values: FortuneFormValues, options?: LookupOptions): void => {
       const nextLang = options?.lang ?? lang;
       void runLookup(values, nextLang, options?.signal);
     },
@@ -664,7 +730,7 @@ export function useTojeongApp(): UseTojeongAppReturn {
   );
 
   const handleReplayHistory = useCallback(
-    (item: SkyHistoryItem) => {
+    (item: SkyHistoryItem): void => {
       const nextLang = item.lang || lang;
       if (nextLang !== lang) setLang(nextLang);
       void runLookup(item.params, nextLang);
@@ -672,11 +738,11 @@ export function useTojeongApp(): UseTojeongAppReturn {
     [runLookup, lang]
   );
 
-  const handleClearHistory = useCallback(() => {
+  const handleClearHistory = useCallback((): void => {
     setHistory(clearHistory());
   }, []);
 
-  const handleShareResult = useCallback(async () => {
+  const handleShareResult = useCallback(async (): Promise<void> => {
     if (!activeQuery) return;
     const { birthDate, calendar, targetYear, isLeapMonth } = activeQuery.values;
     const url = new URL(window.location.href);
@@ -712,12 +778,12 @@ export function useTojeongApp(): UseTojeongAppReturn {
     }
   }, [activeQuery, summaryData]);
 
-  const prevEvent = useCallback(() => {
+  const prevEvent = useCallback((): void => {
     const total = summaryData?.events.length ?? 0;
     if (total > 0) setEventIndex((prev) => (prev - 1 + total) % total);
   }, [summaryData]);
 
-  const nextEvent = useCallback(() => {
+  const nextEvent = useCallback((): void => {
     const total = summaryData?.events.length ?? 0;
     if (total > 0) setEventIndex((prev) => (prev + 1) % total);
   }, [summaryData]);
@@ -737,6 +803,8 @@ export function useTojeongApp(): UseTojeongAppReturn {
     dailyLoading,
     isDailyWaking,
     dailyError,
+    todayWeatherInput,
+    todayWeatherLoading,
     history,
     shareStatus,
     handleSubmitForm,

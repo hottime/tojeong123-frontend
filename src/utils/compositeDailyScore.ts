@@ -5,6 +5,10 @@ export interface WeatherScoreInput {
   precipitationMm?: number;
   tempMinC?: number;
   tempMaxC?: number;
+  tempC?: number; // 현재 기온 (°C)
+  humidityPct?: number; // 상대습도 (0 ~ 100%)
+  discomfortIndex?: number; // 불쾌지수 (없으면 tempC + humidityPct로 계산)
+  pressureHpa?: number; // 해면기압 (hPa, 기준 약 1012~1022)
 }
 
 export interface CompositeDailyScoreInput {
@@ -12,22 +16,46 @@ export interface CompositeDailyScoreInput {
   targetMonth: number; // 1 ~ 12 (오늘 운세 기준일의 월)
   monthlyFortunes?: MonthlyFortuneItem[];
   weather?: WeatherScoreInput;
-  usMarketChangePct?: number; // 예: +0.85, -1.20
 }
 
 export interface CompositeDailyScoreResult {
   finalScore: number;
   monthUsed: number;
+  weatherApplied: boolean;
   parts: {
     sipsinUnseong: { raw: number; weighted: number; weight: number };
     monthlyTojeong: { raw: number; weighted: number; weight: number; note: string };
     weather: { raw: number; weighted: number; weight: number; note: string };
-    usMarket: { raw: number; weighted: number; weight: number; note: string };
   };
 }
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
+}
+
+function isFiniteNum(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function hasWeatherData(w?: WeatherScoreInput): boolean {
+  if (!w) return false;
+  return (
+    isFiniteNum(w.weatherCode) ||
+    isFiniteNum(w.precipitationMm) ||
+    isFiniteNum(w.tempMinC) ||
+    isFiniteNum(w.tempMaxC) ||
+    isFiniteNum(w.tempC) ||
+    isFiniteNum(w.humidityPct) ||
+    isFiniteNum(w.discomfortIndex) ||
+    isFiniteNum(w.pressureHpa)
+  );
+}
+
+/** 기상청식 불쾌지수(DI) 계산 */
+export function calcDiscomfortIndex(tempC?: number, humidityPct?: number): number | undefined {
+  if (!isFiniteNum(tempC) || !isFiniteNum(humidityPct)) return undefined;
+  const h = clamp(humidityPct, 0, 100);
+  return 0.81 * tempC + 0.01 * h * (0.99 * tempC - 14.3) + 46.3;
 }
 
 export function scoreMonthlyTojeongByCurrentMonth(
@@ -84,42 +112,101 @@ export function scoreMonthlyTojeongByCurrentMonth(
 }
 
 export function scoreWeatherToday(w?: WeatherScoreInput): { score: number; note: string } {
-  if (!w) {
-    return { score: 70, note: '날씨 기준값(70점)' };
+  if (!hasWeatherData(w)) {
+    return { score: 70, note: '날씨 미연동 기준값(70점)' };
   }
 
   let score = 74;
-  const precip = typeof w.precipitationMm === 'number' ? w.precipitationMm : 0;
-  if (precip >= 10) score -= 18;
-  else if (precip > 0) score -= 8;
+  const notes: string[] = [];
 
-  if (typeof w.tempMaxC === 'number' && w.tempMaxC >= 33) score -= 10;
-  if (typeof w.tempMinC === 'number' && w.tempMinC <= -10) score -= 10;
+  // 1. 강수량
+  const precip = isFiniteNum(w?.precipitationMm) ? w.precipitationMm : 0;
+  if (precip >= 10) {
+    score -= 18;
+    notes.push('강수 많음');
+  } else if (precip > 0) {
+    score -= 8;
+    notes.push('비/눈');
+  }
 
-  if (typeof w.weatherCode === 'number') {
+  // 2. 기온(최고/최저 + 현재 기온)
+  if (isFiniteNum(w?.tempMaxC) && w.tempMaxC >= 33) {
+    score -= 10;
+    notes.push('폭염');
+  }
+  if (isFiniteNum(w?.tempMinC) && w.tempMinC <= -10) {
+    score -= 10;
+    notes.push('한파');
+  }
+  if (isFiniteNum(w?.tempC)) {
+    if (w.tempC >= 16 && w.tempC <= 25) score += 4;
+    else if (w.tempC >= 35 || w.tempC <= -15) score -= 8;
+  }
+
+  // 3. 날씨 코드 (WMO 기준)
+  if (isFiniteNum(w?.weatherCode)) {
     if (w.weatherCode === 0 || w.weatherCode === 1) score += 6;
     else if (w.weatherCode >= 61) score -= 10;
   }
 
-  const finalWeatherScore = Math.round(clamp(score, 25, 95));
-  return {
-    score: finalWeatherScore,
-    note: `날씨 ${finalWeatherScore}점`,
-  };
-}
-
-export function scoreUsMarketIndex(changePct?: number): { score: number; note: string } {
-  if (typeof changePct !== 'number' || Number.isNaN(changePct)) {
-    return { score: 70, note: '미증시 기준값(70점)' };
+  // 4. 습도
+  if (isFiniteNum(w?.humidityPct)) {
+    const h = clamp(w.humidityPct, 0, 100);
+    if (h >= 40 && h <= 60) {
+      score += 4;
+    } else if (h >= 85) {
+      score -= 10;
+      notes.push('다습');
+    } else if (h >= 75) {
+      score -= 5;
+    } else if (h <= 25) {
+      score -= 8;
+      notes.push('건조');
+    } else if (h <= 35) {
+      score -= 4;
+    }
   }
 
-  const raw = 70 + changePct * 10;
-  const finalMarketScore = Math.round(clamp(raw, 25, 95));
-  const sign = changePct > 0 ? `+${changePct.toFixed(2)}%` : `${changePct.toFixed(2)}%`;
+  // 5. 불쾌지수 (직접 전달값 우선, 없으면 기온+습도로 계산)
+  const di = isFiniteNum(w?.discomfortIndex)
+    ? w.discomfortIndex
+    : calcDiscomfortIndex(w?.tempC, w?.humidityPct);
 
+  if (isFiniteNum(di)) {
+    if (di >= 83) {
+      score -= 14;
+      notes.push(`불쾌지수 ${Math.round(di)}`);
+    } else if (di >= 80) {
+      score -= 9;
+      notes.push(`불쾌지수 ${Math.round(di)}`);
+    } else if (di >= 75) {
+      score -= 4;
+    } else if (di < 60 && isFiniteNum(w?.tempC) && w.tempC < 5) {
+      score -= 4;
+    }
+  }
+
+  // 6. 기압 (해면기압 hPa)
+  if (isFiniteNum(w?.pressureHpa)) {
+    const p = w.pressureHpa;
+    if (p >= 1012 && p <= 1022) {
+      score += 3;
+    } else if (p <= 998) {
+      score -= 10;
+      notes.push('저기압');
+    } else if (p <= 1005) {
+      score -= 5;
+    } else if (p >= 1032) {
+      score -= 5;
+      notes.push('고기압');
+    }
+  }
+
+  const finalWeatherScore = Math.round(clamp(score, 25, 95));
+  const suffix = notes.length > 0 ? ` (${notes.slice(0, 2).join(', ')})` : '';
   return {
-    score: finalMarketScore,
-    note: `미증시(${sign}) ${finalMarketScore}점`,
+    score: finalWeatherScore,
+    note: `날씨 ${finalWeatherScore}점${suffix}`,
   };
 }
 
@@ -131,20 +218,20 @@ export function computeCompositeDailyScore(
     input.targetMonth,
     input.monthlyFortunes
   );
+  const weatherApplied = hasWeatherData(input.weather);
   const weatherRes = scoreWeatherToday(input.weather);
-  const marketRes = scoreUsMarketIndex(input.usMarketChangePct);
 
-  // 가중치: 명리 80% · 토정월운 10% · 날씨 6% · 미증시 4%
+  // 가중치: 명리 80% · 토정월운 14% · 날씨 6%
   const wSipsin = sipsinRaw * 0.8;
-  const wMonth = monthRes.score * 0.1;
+  const wMonth = monthRes.score * 0.14;
   const wWeather = weatherRes.score * 0.06;
-  const wMarket = marketRes.score * 0.04;
 
-  const finalScore = Math.round(clamp(wSipsin + wMonth + wWeather + wMarket, 0, 100));
+  const finalScore = Math.round(clamp(wSipsin + wMonth + wWeather, 0, 100));
 
   return {
     finalScore,
     monthUsed: clamp(input.targetMonth || new Date().getMonth() + 1, 1, 12),
+    weatherApplied,
     parts: {
       sipsinUnseong: {
         raw: sipsinRaw,
@@ -154,7 +241,7 @@ export function computeCompositeDailyScore(
       monthlyTojeong: {
         raw: monthRes.score,
         weighted: Number(wMonth.toFixed(1)),
-        weight: 0.1,
+        weight: 0.14,
         note: monthRes.note,
       },
       weather: {
@@ -162,12 +249,6 @@ export function computeCompositeDailyScore(
         weighted: Number(wWeather.toFixed(1)),
         weight: 0.06,
         note: weatherRes.note,
-      },
-      usMarket: {
-        raw: marketRes.score,
-        weighted: Number(wMarket.toFixed(1)),
-        weight: 0.04,
-        note: marketRes.note,
       },
     },
   };

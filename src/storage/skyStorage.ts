@@ -1,6 +1,6 @@
-import type { LangCode } from '../utils/i18n';
 import type { FortuneFormValues } from '../components/FortuneForm';
 import type { SkyHistoryItem } from '../types/fortune';
+import type { LangCode } from '../utils/i18n';
 
 const PREFS_KEY = '4sky_prefs_v1';
 const HISTORY_KEY = '4sky_history_v1';
